@@ -5859,6 +5859,14 @@ CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& cente
         return k >= 7.0f && k < 8.0f ? 1 : k >= 5.0f && k < 6.0f ? 0 : int(k); // (5: a headlamp that's the running light too)
     };
     struct Side { glm::vec3 sum{0.0f}; float n = 0.0f; float end = 0.0f; bool any = false; };
+    // Only a lamp at its own end of the car counts: a headlamp in the front 45% of the body's length, a tail or
+    // reversing lamp in the rear 45%, over 20 cm up (a handed-over car's cabin bulbs and dash lamps share the kinds).
+    float zLo = 1e9f, zHi = -1e9f;
+    for (const redline::Vertex& v : body.vertices) {
+        zLo = std::min(zLo, v.position.z + body.origin.z);
+        zHi = std::max(zHi, v.position.z + body.origin.z);
+    }
+    const float endReach = 0.45f * (zHi - zLo);
     for (int which = 0; which < 3; ++which) {
         const bool front = which == 0;
         // The lamp's face nearest its end of the car (a fog lamp or a work light further in doesn't count): the
@@ -5869,7 +5877,7 @@ CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& cente
                 if (int(v.material + 0.5f) != int(redline::Material::Lamp) || kindOf(v.uv.x) != which)
                     continue;
                 const glm::vec3 p = v.position + body.origin;
-                if (front ? p.z < center.z : p.z > center.z)
+                if ((front ? p.z < zHi - endReach : p.z > zLo + endReach) || p.y < 0.2f)
                     continue;
                 Side& s = side[p.x >= center.x ? 0 : 1];
                 if (pass == 0) {
@@ -5888,6 +5896,15 @@ CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& cente
                 p.z = side[k].end;
                 at[count++] = p;
             }
+        if (count == 1 && std::abs(at[0].x - center.x) > 0.15f) {
+            // One side's lamp only (the other side's faces weren't marked as a lamp): a car's lamps are a pair, so
+            // its twin across the middle. (A lamp on the middle line is a motorbike's, a searchlight's: one.)
+            glm::vec3 twin = at[0];
+            twin.x = 2.0f * center.x - twin.x;
+            at[count++] = twin;
+            if (at[0].x < at[1].x)
+                std::swap(at[0], at[1]); // (left, +X, first)
+        }
     }
     return out;
 }

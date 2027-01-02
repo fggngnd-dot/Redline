@@ -495,8 +495,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `bottom`.
 - **Headlight beams** start at each car's own headlamp lenses, and the tail and reversing glow at its own
   tail and reversing lamps (`findLampSpots`: the lit lamp faces of its body, Lamp kinds 0 and 5 at the nose,
-  1 and 7 and 2 at the back). A body with no lit lamp faces keeps the old spots its body box gives.
-  `RedlineDrivingChecks` checks every Blender-built car has a headlamp a side at its nose.
+  1 and 7 and 2 at the back; only faces in the front or rear 45% of the car and over 20 cm up, so cabin bulbs
+  don't count; a lamp found on one side only gets its twin across the middle). A body with no lit lamp faces
+  keeps the old spots its body box gives. `RedlineDrivingChecks` checks each car's headlamps are a pair at its
+  nose, and lists the cars that still light from the box (about 47 handed-over cars whose packs mark no
+  headlamp faces: a job for their packs).
 - **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at
   full bump, full lock or hanging. `extra_droop` lets a wheel hang past the spring's free length
   (positive) or stops it short on a droop strap (negative) where the arch is tight.

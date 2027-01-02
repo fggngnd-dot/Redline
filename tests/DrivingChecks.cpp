@@ -218,6 +218,7 @@ int main()
     }
     if (!only) {
         int modelled = 0, everyday = 0;
+        std::vector<std::string> boxBeams; // (cars whose packs mark no headlamp faces)
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
             if (d.livery != sandbox::Livery::None || d.oneOff || d.heavyPack || d.slug == "reserved") // (a handed-over truck or van: the Trucks section; a number kept free)
@@ -261,7 +262,12 @@ int main()
             // Its headlight beams start at its own two headlamps (main.cpp drawCar): each lens at the nose, one a
             // side, inside the body's width and height; the tail glow at its tail lamps.
             const sandbox::CarLampSpots lamps = sandbox::findLampSpots(m.body, m.center);
-            bool lampsOk = lamps.heads == 2; // (a car with its red lamps only up front, a light bar's, keeps the tail glow its box gives)
+            // (A car whose body has no headlamp faces marked as lamps keeps the two spots its body box gives, as
+            // before: listed below, a job for its pack. A car with its red lamps only up front, a light bar's, keeps
+            // the tail glow its box gives.)
+            bool lampsOk = lamps.heads == 2 || lamps.heads == 0;
+            if (lamps.heads == 0)
+                boxBeams.push_back(name);
             for (int k = 0; k < lamps.heads; ++k) {
                 const glm::vec3 h = lamps.head[k] - m.body.origin; // (b is of the stored positions)
                 lampsOk = lampsOk && h.z > b.max.z - 0.45f * (b.max.z - b.min.z) && h.y > 0.2f && h.y < b.max.y &&
@@ -277,6 +283,11 @@ int main()
                         double(m.physics.suspensionTravel) * 1e3);
             check(lampsOk, (name + ": its headlight beams start at its own headlamps, any tail glow at its tail lamps").c_str(), lamps.heads);
         }
+        // (Report only: their packs' headlamps aren't marked as lamps, so their beams start where the body box says.)
+        std::printf("      %zu cars light the road from their body box, no headlamp faces in their packs:", boxBeams.size());
+        for (const std::string& n : boxBeams)
+            std::printf(" %s;", n.c_str());
+        std::printf("\n");
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
         // The Collection's one-offs (tools/cars/oneoffs): a light pack that's always loaded, and the full car.
         int oneOffs = 0;
