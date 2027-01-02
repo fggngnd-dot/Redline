@@ -158,6 +158,7 @@ struct Car {
     bool dumped = false, workStarted = false; // its body tipped empty; job controls placed once
     float loadCarried = 1.0f; // the share of its body's load the physics has on board (a dump truck's)
     float engineTurn = 0.0f, driveTurn = 0.0f, wheelTurn = 0.0f;
+    double wheelRun = 0.0; // the road wheels' turn in degrees, never wrapped (a crawler's track shoes round their loop by it)
     // Its load leaving it this step (CarDesign::pourKind): m3 a second (0 = not pouring), where it leaves (world),
     // the way it's moving as it goes, and for a mixer the line it runs down (drum mouth, chute hinges, lip).
     float pourRate = 0.0f;

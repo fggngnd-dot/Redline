@@ -589,6 +589,46 @@ def hose(r, holder, box, name, ends=None, segments=10, slack=1.04, colour=None, 
     return made
 
 
+def two_sided(r, lo, hi, mirror_x=True, names=None):
+    """Faces that the game culls from where they're seen (a recess's walls, a step's treads modelled one-sided, so
+    they show as holes): every triangle in the box given both faces (a reversed copy), in the near pack and the
+    light pack's steps. mirror_x: and the same box on the other side."""
+    boxes = [(np.asarray(lo, float), np.asarray(hi, float))]
+    if mirror_x:
+        boxes.append((np.array([-hi[0], lo[1], lo[2]]), np.array([-lo[0], hi[1], hi[2]])))
+    added = 0
+
+    def fix(m):
+        nonlocal added
+        P = points(m)
+        c = P[m["T"]].mean(1)
+        sel = np.zeros(len(c), bool)
+        for a, b in boxes:
+            sel |= ((c > a) & (c < b)).all(1)
+        if not sel.any():
+            return m
+        n = len(m["Q"])
+        T = m["T"][sel]
+        used, inv = np.unique(T.ravel(), return_inverse=True)
+        N = decode_oct(m["oct"])
+        # (the copy sits 1.5 mm behind the face it backs, so the two never fight for the same depth)
+        P2 = np.concatenate([P, P[used] - N[used] * 0.0015])
+        out = requant(m, P2)
+        out["oct"] = np.concatenate([m["oct"], oct_encode(-N[used])])
+        for k in ("C", "M", "U"):
+            out[k] = np.concatenate([m[k], m[k][used]])
+        out["T"] = np.concatenate([m["T"], (inv.reshape(-1, 3)[:, ::-1] + n).astype(np.uint32)])
+        added += int(sel.sum())
+        return out
+    for k in list(r.near):
+        if names is None or k in names:
+            r.near[k] = fix(r.near[k])
+    for k in list(LIGHT):
+        if names is None or k.split(":", 1)[-1] in names or k in ("body",) and names is None:
+            LIGHT[k] = fix(LIGHT[k])
+    return added
+
+
 LIGHT = {}  # (the machine being rigged: its light pack's meshes, for the steps that reshape a piece)
 
 
@@ -757,7 +797,291 @@ def l90(r):
          pick=[(0.009, 1.858, 0.63), (-0.02, 1.926, 0.756)])
 
 
-RIGS = {"grizzard-b3": [b3, b3_more], "grizzard-l90": [l90]}
+def relamp(r, lo, hi, kind_from, kind_to, mirror_x=True, pieces=None):
+    """Lamps tagged the wrong kind (a headlight made a daytime light, so it never lights the road): every lamp
+    vertex in the box of kind kind_from (uv.x) becomes kind_to, in the near pack and every light-pack step."""
+    boxes = [(np.asarray(lo, float), np.asarray(hi, float))]
+    if mirror_x:
+        boxes.append((np.array([-hi[0], lo[1], lo[2]]), np.array([-lo[0], hi[1], hi[2]])))
+    changed = 0
+
+    def fix(m):
+        nonlocal changed
+        P = points(m)
+        # (white lenses only: an amber beacon of the same kind stays as it is)
+        sel = (m["M"] == 14) & (np.abs(m["U"][:, 0] - kind_from) < 0.25) & (m["C"].min(1) > 0.85)
+        inside = np.zeros(len(P), bool)
+        for a, b in boxes:
+            inside |= ((P > a) & (P < b)).all(1)
+        sel &= inside
+        if sel.any():
+            m = dict(m)
+            m["U"] = m["U"].copy()
+            m["U"][sel, 0] = kind_to
+            changed += int(sel.sum())
+        return m
+    for k in list(r.near):
+        if pieces is None or k in pieces:
+            r.near[k] = fix(r.near[k])
+    for k in list(LIGHT):
+        if pieces is None or k.split(":", 1)[-1] in pieces:
+            LIGHT[k] = fix(LIGHT[k])
+    return changed
+
+
+def block(lo, hi, colour, look, frame=None):
+    """A box lo..hi (in its own frame: rows of `frame` are its x, y, z in the car, about frame's origin `at`),
+    outward faces wound as the game's fronts: (P, N, C, M, U, T)."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    P, N, T = [], [], []
+    for ax in range(3):
+        for sgn in (-1, 1):
+            n = np.zeros(3)
+            n[ax] = sgn
+            a, b = [k for k in range(3) if k != ax]
+            c = len(P)
+            for da, db in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                q = np.where(n > 0, hi, lo).astype(float)
+                q[a] = hi[a] if da else lo[a]
+                q[b] = hi[b] if db else lo[b]
+                q[ax] = hi[ax] if sgn > 0 else lo[ax]
+                P.append(q)
+                N.append(n)
+            for t in ((c, c + 1, c + 2), (c, c + 2, c + 3)):
+                g = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+                T.append(t if g @ n < 0 else (t[0], t[2], t[1]))
+    P, N = np.array(P), np.array(N)
+    if frame is not None:
+        rows, at = frame
+        P = P @ rows + at
+        N = N @ rows
+    return (P, N, np.tile(colour, (len(P), 1)), np.full(len(P), look, np.uint8), np.tile([-0.7, -0.7], (len(P), 1)),
+            np.array(T, np.uint32))
+
+
+def clevis(r, key, pin, axis, out, gap, face, width=0.08, ear=0.014, reach=0.035, pin_r=0.012,
+           colour=(0.32, 0.32, 0.3), look=12):
+    """A ram's end given a real mount (a ram that ran out of a flat face, 1:26): a clevis on `key` (a piece, or
+    "-" for the body), its base plate flat on the face it sits on, two ears either side of the ram's eye (`gap`
+    between them, along the pin's `axis`), and the pin through them. out = the way from the face to the pin;
+    face = how far behind the pin the face is, along out. Near pack and the light pack's first step."""
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    o = np.asarray(out, float)
+    o = o - a * (o @ a)
+    o /= np.linalg.norm(o)
+    sd = np.cross(a, o)
+    rows = np.stack([sd, a, o])  # (local x = side, y = the pin's axis, z = out)
+    pin = np.asarray(pin, float)
+    h = gap / 2
+    parts = [block((-width / 2, -h - ear - 0.012, -face - 0.012), (width / 2, h + ear + 0.012, -face + 0.002),
+                   colour, look, (rows, pin))]
+    for sg in (-1, 1):
+        y0, y1 = (h, h + ear) if sg > 0 else (-h - ear, -h)
+        parts.append(block((-width / 2, y0, -face), (width / 2, y1, reach), colour, look, (rows, pin)))
+    parts.append(tube(pin - a * (h + ear + 0.012), pin + a * (h + ear + 0.012), pin_r, np.array([0.55, 0.55, 0.55]),
+                      12, sides=10))
+    name = "body" if key == "-" else key
+    add = join(*parts)
+    for src, k in ((r.near, name), (LIGHT, name if key == "-" else "lp1:" + name)):
+        if k in src:
+            m = src[k]
+            src[k] = mesh(*join((points(m), decode_oct(m["oct"]), m["C"], m["M"], m["U"], m["T"]), add))
+    return len(add[5])
+
+
+def r12(r):
+    # The hood's gas strut pulled its rod 89 mm out of its barrel with the hood up: a strut built for the stroke.
+    r.note("hood strut: %s" % (ram_fit(r.near, r.parts, "hood_strut_barrel", "hood_strut_rod", 1.004, 1.415),))
+    # The steering rams' barrel ends stood on the tank box's flat face (1:26): each on a clevis.
+    for x in (0.27, -0.27):
+        n = clevis(r, "-", (x, 0.76, -0.188), (0, 1, 0), (0, 0, 1), gap=0.092, face=0.05)
+        r.note("steer ram clevis at x %.2f (%d faces)" % (x, n))
+
+
+def moved(m, rot, at_from, at_to):
+    """Mesh m turned by rot about at_from and carried to at_to (a copy)."""
+    P = (points(m) - at_from) @ rot.T + at_to
+    out = requant(m, P)
+    out["oct"] = oct_encode(decode_oct(m["oct"]) @ rot.T)
+    return out
+
+
+def rot_x(a):
+    c, s_ = math.cos(a), math.sin(a)
+    return np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]])
+
+
+def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
+    """A crawler's tracks made to run (the Ox's didn't move, 0:20-0:48): every track shoe (and the links, pins and
+    bolts on it) cut out of the body as its own piece going round its side's `loop` (`tread`, by the road wheels'
+    unwrapped run, so a shoe keeps the ground's speed), the loop's hidden gap (the top run under a guard, where
+    the model has no shoes) filled with copies at the track's pitch; its rollers, carrier rollers and idler cut
+    out to spin at the track's speed over their own radius; its sprocket too. wheel_r: the physics wheels'
+    radius (metres of track per degree of wheel turn = wheel_r pi / 180)."""
+    body = r.near["body"]
+    lab, T, W = pieces_of(body)
+    P = points(body)
+    tc = P[body["T"]].mean(1)
+    groups = {}
+    for i, l in enumerate(lab):
+        groups.setdefault(int(l), []).append(i)
+    info = []
+    for g, tris in groups.items():
+        V = W[np.unique(T[tris])]
+        lo, hi = V.min(0), V.max(0)
+        info.append((g, np.array(tris), (lo + hi) / 2, hi - lo))
+    per = wheel_r * math.pi / 180.0
+    taken = np.zeros(len(body["T"]), bool)
+    made = []
+    for sx, tag in ((1, "L"), (-1, "R")):
+        mine = [x for x in info if x[2][0] * sx > side_x]
+        shoes = [x for x in mine if shoe_width[0] < x[3][0] < shoe_width[1] and max(x[3][1], x[3][2]) < 0.3]
+        C = np.array([x[2][1:] for x in shoes])
+        mid = C.mean(0)
+        ang = np.arctan2(C[:, 0] - mid[0], C[:, 1] - mid[1])
+        order = np.argsort(ang)
+        shoes, C = [shoes[k] for k in order], C[order]
+        # (the bottom run goes back as the loop runs on: a shoe on the ground stays still on it)
+        b = int(np.argmin(C[:, 0]))
+        if C[(b + 1) % len(C), 1] > C[b, 1]:
+            shoes, C = shoes[::-1], C[::-1]
+        seg = np.linalg.norm(np.roll(C, -1, 0) - C, axis=1)
+        pitch = float(np.median(seg))
+        gap = int(np.argmax(seg))
+        # Links, pins, bolts: each on the shoe it's nearest, if near the loop (not the track frame's).
+        small = [x for x in mine if x not in shoes and len(x[1]) < 700 and x[3].max() < 0.32]
+        spinners = [x for x in mine if len(x[1]) >= 700 and x[3][0] < 0.45 and abs(x[3][1] - x[3][2]) < 0.02]
+        # (a roller's own bolts and caps, not the track's)
+        hub = lambda y: any(np.linalg.norm(y[2][1:] - x[2][1:]) < x[3][1] / 2 * 0.8 and  # noqa: E731
+                            abs(y[2][0] - x[2][0]) < x[3][0] for x in spinners)
+        own = {k: [shoes[k][1]] for k in range(len(shoes))}
+        for x in small:
+            if hub(x):
+                continue
+            d = np.linalg.norm(C - x[2][1:], axis=1)
+            k = int(np.argmin(d))
+            if d[k] < 0.66 * pitch:
+                own[k].append(x[1])
+        # The gap's new shoes: copies of the shoe at the gap's start (and its links), turned to the run.
+        path = [tuple(c) for c in C]
+        a0, a1 = C[gap], C[(gap + 1) % len(C)]
+        n_new = max(0, int(round(seg[gap] / pitch)) - 1)
+        tmpl = np.concatenate(own[gap])
+        tmask = np.zeros(len(body["T"]), bool)
+        tmask[tmpl] = True
+        tmesh = take(body, tmask)[1]
+        prev = C[(gap - 1) % len(C)]
+        base_dir = a0 - prev
+        run = a1 - a0
+        turn = math.atan2(run[0], run[1]) - math.atan2(base_dir[0], base_dir[1])
+        new_pieces = []
+        for j in range(1, n_new + 1):
+            q = a0 + run * j / (n_new + 1)
+            frm = np.array([sx * 1.0 * shoes[gap][2][0] * sx, a0[0], a0[1]])
+            to = np.array([frm[0], q[0], q[1]])
+            new_pieces.append((q, moved(tmesh, rot_x(-turn), frm, to)))
+        path = path[:gap + 1] + [tuple(q) for q, _ in new_pieces] + path[gap + 1:]
+        Pp = np.array(path)
+        at = np.r_[0.0, np.cumsum(np.linalg.norm(np.roll(Pp, -1, 0) - Pp, axis=1))]
+        loop = "track_%s" % tag
+        r.parts.add("loop %s %.6f %s" % (loop, per, " ".join("%.4f %.4f" % (y, z) for y, z in path)))
+        x0 = float(shoes[0][2][0])
+        k_path = 0
+        for k in range(len(shoes)):
+            mask = np.zeros(len(body["T"]), bool)
+            mask[np.concatenate(own[k])] = True
+            taken |= mask
+            nm = "shoe_%s_%02d" % (tag, k_path)
+            r.near[nm] = take(body, mask)[1]
+            r.parts.add_piece(nm, "-", "tread", (x0, C[k][0], C[k][1]))
+            r.parts.add("tread %s %s %.4f" % (nm, loop, at[k_path]))
+            made.append(nm)
+            k_path += 1
+            if k == gap:
+                for q, m in new_pieces:
+                    nm = "shoe_%s_%02d" % (tag, k_path)
+                    r.near[nm] = m
+                    r.parts.add_piece(nm, "-", "tread", (x0, q[0], q[1]))
+                    r.parts.add("tread %s %s %.4f" % (nm, loop, at[k_path]))
+                    made.append(nm)
+                    k_path += 1
+        r.note("track %s: %d shoes (%d added in the hidden gap), pitch %.3f m, loop %.2f m" % (
+            tag, k_path, n_new, pitch, at[-1]))
+        # Round things the track runs on: turned by the track over their own radius.
+        for j, x in enumerate(sorted(spinners, key=lambda x: x[2][2])):
+            c, rad = x[2], x[3][1] / 2
+            d = np.linalg.norm(C - c[1:], axis=1)
+            run_r = float(np.median(np.sort(d)[:3]))  # (the shoes' centres round it: an idler's, a sprocket's)
+            over = c[1] > mid[0]  # (a carrier roller: the top run passes over it, the other way round)
+            # (an idler the track wraps: at the radius its shoes go round; a roller under the rails: its own)
+            ratio = wheel_r / (run_r if rad > 0.3 and run_r < rad + 0.2 else rad)
+            if over:
+                ratio = -ratio
+            mask = np.zeros(len(body["T"]), bool)
+            mask[x[1]] = True
+            # (its hub's bolts and caps with it)
+            for y in small:
+                if np.linalg.norm(y[2][1:] - c[1:]) < rad * 0.8 and abs(y[2][0] - c[0]) < x[3][0]:
+                    mask[y[1]] = True
+            mask &= ~taken
+            taken |= mask
+            nm = "roller_%s_%d" % (tag, j)
+            r.near[nm] = take(body, mask)[1]
+            r.parts.add_piece(nm, "-", "spin:wheel", tuple(c), degrees=round(ratio, 4))
+            r.note("  %s r %.3f at y %.2f z %.2f: x%.3f of the wheels' turn" % (nm, rad, c[1], c[2], ratio))
+    r.near["body"] = take(body, taken)[0]
+    return made
+
+
+def ox(r):
+    crawler_tracks(r, 0.3)
+    # Its sprockets turned with the engine's drive shaft (so too fast, then stopped): now at the track's speed
+    # over the radius the shoes go round them at.
+    for tag, sx in (("L", 1), ("R", -1)):
+        i, w = r.parts.piece("sprocket_" + tag)
+        r.parts.set_piece("sprocket_" + tag, driver="spin:wheel", degrees=round(0.3 / 0.57, 4))
+    r.note("sprockets at the track's speed (x%.3f)" % (0.3 / 0.57))
+
+
+def at60(r):
+    # Its swing held to +-135 degrees: past that its counterweight swings into the carrier's engine housing.
+    i, w = r.parts.piece("upper")
+    r.parts.set_piece("upper", table=[(-1.0, -135.0), (0.0, 0.0), (1.0, 135.0)])
+    r.parts.lines = [l for l in r.parts.lines if l.strip() != "swing_wraps"]
+    r.note("swing +-135 degrees (no longer round and round)")
+    # The hook block and its falls hang from the boom's tip sheaves and swing (wind, the crane's moves, hits).
+    r.parts.set_piece("hook_block", driver="dangle")
+    r.parts.add("dangle hook_block 0 0.975 5.6973")
+    r.note("hook block swings from the tip sheaves")
+    # The outrigger beams' ends in the side recesses: bare, near white, they read as a hole through the carrier
+    # (8:12). Dark steel, as a beam's end plate is, in every step of both packs.
+    n = 0
+    for side in ("front_L", "front_R", "rear_L", "rear_R"):
+        for k in ["outrigger_%s_inner" % side] + ["lp%d:outrigger_%s_inner" % (i, side) for i in (1, 2, 3)]:
+            src = r.near if ":" not in k else LIGHT
+            if k not in src:
+                continue
+            m = dict(src[k])
+            P, T = points(m), m["T"]
+            g = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+            g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
+            end = np.abs(P[:, 0]).max()
+            cap = (np.abs(g[:, 0]) > 0.9) & (np.abs(P[T].mean(1)[:, 0]) > end - 0.03) & (m["U"][T[:, 0], 1] < -0.5)
+            v = np.unique(T[cap])
+            m["C"] = m["C"].copy()
+            m["C"][v] = np.minimum(m["C"][v], 0.22)
+            src[k] = m
+            n += len(v)
+    r.note("outrigger beam end plates dark steel (%d points)" % n)
+    # Its headlights (the two round lamps each side in the carrier's bumper) were tagged daytime lights, and the
+    # work lamps on both cabs' roofs too: grey with the lights on, and no light on the road. Headlights now.
+    n = relamp(r, (0.7, 0.7, 3.55), (0.99, 0.95, 3.75), 5, 0)
+    n += relamp(r, (0.4, 2.3, 2.2), (1.3, 3.3, 3.3), 5, 0, pieces={"body"})
+    n += relamp(r, (0.3, 2.8, -2.3), (1.3, 3.8, -0.8), 5, 0, pieces={"upper"})
+    r.note("headlights + roof work lamps lit as headlights (%d lamp points)" % n)
+
+
+RIGS = {"grizzard-ox": [ox], "grizzard-at60": [at60], "grizzard-r12": [r12], "grizzard-b3": [b3, b3_more], "grizzard-l90": [l90]}
 
 
 def main(argv):

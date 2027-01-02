@@ -82,6 +82,7 @@ struct OneOffPose {
     float engineTurn = 0.0f;             // degrees the engine has turned (a fan), wrapped
     float driveTurn = 0.0f;              // degrees the prop shafts have turned, wrapped
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
+    double wheelRun = 0.0;               // the same, never wrapped: a track shoe's place round its loop (a wrap would jump it)
     // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
     const std::vector<float>* use = nullptr;
     // Its hooks (PieceDriver::Dangle, by `which`): the way each hangs from its pivot, a unit vector in the car's

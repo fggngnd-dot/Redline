@@ -294,7 +294,7 @@ def pose_pieces(spec, pose):
         elif d == "tread":
             lp = spec["loops"][q["loop"]]
             f, was = loop_point(lp, q["at"])
-            t, now = loop_point(lp, q["at"] + pose.get("wheelTurn", 0.0) * lp["per"])
+            t, now = loop_point(lp, q["at"] + pose.get("wheelRun", pose.get("wheelTurn", 0.0)) * lp["per"])
             a = math.atan2(-now[0], now[1]) - math.atan2(-was[0], was[1])
             turn = rot([1.0, 0.0, 0.0], math.degrees(a))
             F = np.array([q["pivot"][0], f[0], f[1]])

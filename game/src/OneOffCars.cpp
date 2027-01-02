@@ -739,7 +739,10 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
             // (about +x: a track runs in the car's height and length).
             glm::vec2 was, now;
             const glm::vec2 from = q.tread->point(q.treadAt, &was);
-            const glm::vec2 to = q.tread->point(q.treadAt + pose.wheelTurn * q.tread->perDegree, &now);
+            // (from the unwrapped run, brought inside one loop in double: a wrapped turn would jump every shoe)
+            const double loopLen = q.tread->at.empty() ? 0.0 : double(q.tread->at.back());
+            const double run = loopLen > 0.0 ? std::fmod(pose.wheelRun * double(q.tread->perDegree), loopLen) : 0.0;
+            const glm::vec2 to = q.tread->point(q.treadAt + float(run), &now);
             const float a = std::atan2(-now.x, now.y) - std::atan2(-was.x, was.y);
             turn = glm::mat3_cast(glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)));
             // (p -> turn (p - F) + T: turned about where it sat on the loop, F, and carried to where it is now, T)

@@ -897,6 +897,7 @@ void CarSystem::stepWork(Car& c, float dt)
     // (wrapped only every hundred turns: a track's shoes and rollers run at their own ratios to it, and any wrap shows
     // as a jump of theirs)
     c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 36000.0f, 36000.0f);
+    c.wheelRun += double(glm::degrees(wheelRad)) * double(dt);
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;

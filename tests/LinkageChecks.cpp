@@ -230,6 +230,7 @@ int main()
         auto where = [&](float turn) {
             OneOffPose pose;
             pose.wheelTurn = turn;
+            pose.wheelRun = turn;
             std::vector<glm::mat3> t;
             std::vector<glm::vec3> s;
             posePieces(d, pose, t, s);
