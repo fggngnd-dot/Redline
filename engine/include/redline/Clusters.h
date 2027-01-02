@@ -36,7 +36,19 @@ constexpr size_t kClustersPerGroup = 16;
 // touched. Does nothing (returns false) for skinned meshes and meshes under
 // minTriangles. Safe on any thread; call it after the last change to the
 // mesh's positions or indices (e.g. after MeshData::rebase).
-bool buildClusters(MeshData& data, size_t minTriangles = kClusterMinTriangles);
+//
+// levels (milestone G3): also build the simpler versions of the mesh, cluster
+// by cluster (see Cluster): the original triangles are still the first
+// clusters.baseIndexCount indices, drawn whole exactly as before; the simpler
+// levels follow them (about as many triangles again). Costs more time (the
+// world streamer does it on its background threads) the first time a mesh
+// is seen: the result is kept in cache/geometry (redline/DiskCache.h) and
+// read back from there at later launches.
+bool buildClusters(MeshData& data, size_t minTriangles = kClusterMinTriangles, bool levels = true);
+
+// How sharp detail levels are: a simpler version is used where it strays
+// from the original by less than this many pixels on screen.
+constexpr float kClusterLodPixels = 1.0f;
 
 // What one camera (or shadow map) can see, for testing clusters.
 struct ClusterView {
@@ -45,7 +57,22 @@ struct ClusterView {
     bool cones = false;                    // skip clusters facing away (only where back faces are culled)
     glm::vec3 camera{0.0f};                // for the cone test
     const OcclusionBuffer* occlusion = nullptr; // skip clusters hidden behind buildings (null = no test)
+    // Detail levels (G3): pick each part's level for the camera at lodCamera
+    // (the main camera's, for shadow maps too, so shadows match what casts
+    // them). lodScale = pixels per metre of error at 1 m away, over the pixel
+    // budget: projection[1][1] * 0.5 * screen height / kClusterLodPixels.
+    // Off (or a mesh without levels): the original triangles.
+    bool lod = false;
+    glm::vec3 lodCamera{0.0f};
+    float lodScale = 0.0f;
+    float lodNear = 0.1f;
 };
+
+// lodScale for a camera (see ClusterView::lodScale).
+inline float clusterLodScale(float projection11, float screenHeight, float pixels = kClusterLodPixels)
+{
+    return projection11 * 0.5f * screenHeight / pixels;
+}
 
 // Counters for RenderStats.
 struct ClusterCounters {
@@ -54,7 +81,8 @@ struct ClusterCounters {
     size_t culledFrustum = 0;   // off screen (or outside the shadow map)
     size_t culledBackface = 0;  // every triangle facing away
     size_t culledOccluded = 0;  // hidden behind the occluders
-    size_t trianglesCulled = 0; // triangles those clusters would have drawn
+    size_t culledLod = 0;       // another detail level of the same part drawn instead
+    size_t trianglesCulled = 0; // the original triangles not drawn (fewer drawn by simpler levels count too)
 };
 
 // Tests one copy of a clustered mesh, placed with `rotation` and `origin`

@@ -219,6 +219,7 @@ jobs:
             @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "neon-wall-night-wet"; part = 3; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
+            @{ name = "neon-wall-no-cluster-lod"; part = 3; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --no-cluster-lod" }, # virtual geometry G3: the neon wall with detail levels off (tells a level bug from anything else)
             @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
             @{ name = "winter-snowfall-city"; part = 3; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu"; part = 2;      args = "--textures 512 --menu dev" },

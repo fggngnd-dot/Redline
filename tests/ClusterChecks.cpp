@@ -19,6 +19,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "redline/Clusters.h"
+#include "redline/DiskCache.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
@@ -28,6 +29,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <random>
 #include <set>
@@ -86,10 +88,11 @@ Tri canonical(uint32_t a, uint32_t b, uint32_t c)
     return {a, b, c};
 }
 
+// The original triangles (with detail levels, the simpler levels follow them).
 std::multiset<Tri> triangles(const MeshData& m)
 {
     std::multiset<Tri> out;
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3)
+    for (size_t i = 0; i + 2 < m.drawnIndexCount(); i += 3)
         out.insert(canonical(m.indices[i], m.indices[i + 1], m.indices[i + 2]));
     return out;
 }
@@ -101,7 +104,14 @@ void checkBuild()
     const auto before = triangles(m);
     const bool built = buildClusters(m);
     check(built, "a 24k-triangle mesh gets clusters", double(m.clusters.clusters.size()));
-    check(triangles(m) == before, "same triangles, same winding after reordering");
+    check(triangles(m) == before, "same triangles, same winding after reordering (the original level)");
+    check(m.clusters.lod() && m.clusters.baseIndexCount == before.size() * 3,
+          "simpler levels built after the original triangles (levels: groups past the first level)",
+          double(m.clusters.groups.size() - m.clusters.baseGroups));
+    bool baseFirst = true;
+    for (size_t g = 0; g < m.clusters.groups.size(); ++g)
+        baseFirst = baseFirst && ((g < m.clusters.baseGroups) == (m.clusters.groups[g].level == 0));
+    check(baseFirst, "the original level's groups come first");
     bool contiguous = true, small = true, spheres = true;
     uint32_t next = 0;
     for (const Cluster& c : m.clusters.clusters) {
@@ -178,16 +188,20 @@ void checkCulling()
             const size_t n = cullClusters(m.clusters, rot, origin, view, ranges, counters, 64);
             maxRanges = std::max(maxRanges, n);
             ++runs;
-            std::vector<char> drawn(m.indices.size() / 3, 0);
+            std::vector<char> drawn(m.drawnIndexCount() / 3, 0);
             for (const IndexRange& r : ranges)
                 for (uint32_t t = r.first / 3; t < (r.first + r.count) / 3; ++t)
-                    drawn[t] = 1;
+                    if (t < drawn.size())
+                        drawn[t] = 1;
             for (size_t t = 0; t < drawn.size(); ++t) {
                 const glm::vec3 a = rot * m.vertices[m.indices[t * 3]].position + origin;
                 const glm::vec3 b = rot * m.vertices[m.indices[t * 3 + 1]].position + origin;
                 const glm::vec3 c = rot * m.vertices[m.indices[t * 3 + 2]].position + origin;
                 const glm::vec3 n3 = glm::cross(b - a, c - a);
-                const bool front = glm::dot(n3, cam.position - a) > 0.0f;
+                // The poles' slivers (corners a hair apart) cover no pixels, and their
+                // facing is rounding noise that depends on which corner comes first
+                // (the index codec may rotate a triangle's corners): left out.
+                const bool front = glm::dot(n3, cam.position - a) > 0.0f && glm::length(n3) > 1e-4f;
                 const bool onScreen = insideClip(cam.viewProj, a) || insideClip(cam.viewProj, b) || insideClip(cam.viewProj, c);
                 ++totalTris;
                 drawnTris += drawn[t];
@@ -201,6 +215,79 @@ void checkCulling()
     check(missed == 0, "no visible triangle dropped (" + std::to_string(visibleTris) + " visible tested)", double(missed));
     check(drawnTris < totalTris * 85 / 100, "back faces and off-screen parts skipped: share drawn", double(drawnTris) / double(totalTris));
     check(maxRanges <= 64, "at most 64 draw ranges per copy", double(maxRanges));
+}
+
+double rangesArea(const MeshData& m, const std::vector<IndexRange>& ranges, size_t& tris)
+{
+    double area = 0.0;
+    tris = 0;
+    for (const IndexRange& r : ranges)
+        for (uint32_t i = r.first; i + 2 < r.first + r.count; i += 3) {
+            const glm::vec3& a = m.vertices[m.indices[i]].position;
+            area += 0.5 * double(glm::length(glm::cross(m.vertices[m.indices[i + 1]].position - a, m.vertices[m.indices[i + 2]].position - a)));
+            ++tris;
+        }
+    return area;
+}
+
+void checkLevels()
+{
+    std::printf("Detail levels (G3)\n");
+    MeshData m = lumpySphere(192, 256, 20.0f);
+    buildClusters(m);
+    std::vector<IndexRange> whole{{0, uint32_t(m.drawnIndexCount())}};
+    size_t baseTris = 0;
+    const double baseArea = rangesArea(m, whole, baseTris);
+    // From farther and farther away, nothing culled but the level: exactly one
+    // version of each part (same surface area, never twice, never a hole) with
+    // fewer and fewer triangles.
+    size_t lastTris = baseTris + 1;
+    bool areaOk = true, fewer = true, someSimpler = false;
+    double worstArea = 0.0;
+    for (float dist : {25.0f, 60.0f, 150.0f, 400.0f, 1200.0f, 4000.0f}) {
+        ClusterView view;
+        view.frustum = Frustum(glm::ortho(-1e4f, 1e4f, -1e4f, 1e4f, -1e4f, 1e4f)); // everything inside
+        view.ignoreNear = true;
+        view.lod = true;
+        view.lodCamera = {0.0f, 0.0f, dist};
+        view.lodScale = clusterLodScale(1.0f / std::tan(glm::radians(30.0f)), 1080.0f);
+        std::vector<IndexRange> ranges;
+        ClusterCounters counters;
+        cullClusters(m.clusters, glm::mat3(1.0f), glm::vec3(0.0f), view, ranges, counters, 100000);
+        size_t tris = 0;
+        const double area = rangesArea(m, ranges, tris);
+        const double err = std::abs(area / baseArea - 1.0);
+        worstArea = std::max(worstArea, err);
+        // Simpler levels lose a little area on curves (a far sphere is a coarse
+        // polyhedron); a part drawn twice would add ~100%, a hole lose a lot.
+        areaOk = areaOk && area < baseArea * 1.01 && area > baseArea * (tris > 1000 ? 0.97 : 0.85);
+        fewer = fewer && tris <= lastTris;
+        someSimpler = someSimpler || tris < baseTris / 4;
+        lastTris = tris;
+        std::printf("    %5.0f m away: %zu of %zu triangles, area %+.2f%%, %zu ranges\n", dist, tris, baseTris,
+                    (area / baseArea - 1.0) * 100.0, ranges.size());
+    }
+    check(areaOk, "one version of every part at every distance (surface area: never more, little less; worst change)", worstArea);
+    check(fewer, "fewer triangles the farther away");
+    check(someSimpler, "far away it is a fraction of the original");
+
+    // Right up close it is the original.
+    ClusterView close;
+    close.frustum = Frustum(glm::ortho(-1e4f, 1e4f, -1e4f, 1e4f, -1e4f, 1e4f));
+    close.ignoreNear = true;
+    close.lod = true;
+    close.lodCamera = {0.0f, 0.0f, 25.0f};
+    close.lodScale = 1e9f; // a pixel budget no simplification meets
+
+    std::vector<IndexRange> ranges;
+    ClusterCounters counters;
+    cullClusters(m.clusters, glm::mat3(1.0f), glm::vec3(0.0f), close, ranges, counters, 100000);
+    size_t tris = 0;
+    rangesArea(m, ranges, tris);
+    bool allBase = true;
+    for (const IndexRange& r : ranges)
+        allBase = allBase && r.first + r.count <= m.drawnIndexCount();
+    check(allBase && tris == baseTris, "sharp enough: the original triangles", double(tris));
 }
 
 void checkOcclusion()
@@ -242,10 +329,11 @@ void checkOcclusion()
     ClusterCounters counters;
     cullClusters(m.clusters, glm::mat3(1.0f), glm::vec3(0.0f), view, ranges, counters, 1000);
     bool leftDrawn = true, anyRightDrawn = false;
-    std::vector<char> drawn(m.indices.size() / 3, 0);
+    std::vector<char> drawn(m.drawnIndexCount() / 3, 0);
     for (const IndexRange& r : ranges)
         for (uint32_t t = r.first / 3; t < (r.first + r.count) / 3; ++t)
-            drawn[t] = 1;
+            if (t < drawn.size())
+                drawn[t] = 1;
     for (size_t t = 0; t < drawn.size(); ++t) {
         const glm::vec3 a = m.vertices[m.indices[t * 3]].position;
         const bool facing = m.vertices[m.indices[t * 3]].normal.z > 0.0f;
@@ -279,7 +367,25 @@ void checkRealChunk()
     const double buildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     check(!chunk.clusters.empty(), "the chunk gets clusters: " + std::to_string(tris / 1000) + "k triangles in " +
                                        std::to_string(chunk.clusters.clusters.size()) + " clusters", double(chunk.clusters.clusters.size()));
-    check(buildMs < 4000.0, "building them takes (ms, one background thread)", buildMs);
+    check(buildMs < 4000.0, "building them takes (ms, one background thread; a cache hit if it was built before)", buildMs);
+    if (cache::enabled()) {
+        // A second build of the same chunk comes from cache/geometry: identical, and quick.
+        MeshData again = sandbox::buildChunk(world, cx, cz, 0);
+        again.rebase(corner);
+        const cache::Counters before = cache::counters("geometry");
+        const auto h0 = std::chrono::steady_clock::now();
+        buildClusters(again);
+        const double hitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - h0).count();
+        const bool hit = cache::counters("geometry").hits == before.hits + 1;
+        const bool same = again.indices == chunk.indices && again.clusters.clusters.size() == chunk.clusters.clusters.size() &&
+                          std::memcmp(again.clusters.clusters.data(), chunk.clusters.clusters.data(),
+                                      chunk.clusters.clusters.size() * sizeof(Cluster)) == 0 &&
+                          again.clusters.baseIndexCount == chunk.clusters.baseIndexCount;
+        check(hit && same, "built again: read back from the cache, identical (ms)", hitMs);
+        check(hitMs < 150.0, "a cache hit is quick (ms)", hitMs);
+    }
+    std::printf("    %u original groups, %zu groups in all; index buffer %.2fx the original\n", chunk.clusters.baseGroups,
+                chunk.clusters.groups.size(), double(chunk.indices.size()) / double(chunk.drawnIndexCount()));
 
     // Standing in the street at the chunk's middle, looking along it.
     const glm::vec3 eye = corner + glm::vec3(world.chunkSize() * 0.5f, 1.7f, world.chunkSize() * 0.5f);
@@ -292,17 +398,61 @@ void checkRealChunk()
         view.frustum = Frustum(vp);
         view.cones = true;
         view.camera = eye;
+        view.lod = true;
+        view.lodCamera = eye;
+        view.lodScale = clusterLodScale(1.0f / std::tan(glm::radians(30.0f)), 1080.0f);
         std::vector<IndexRange> ranges;
         ClusterCounters counters;
         const auto c0 = std::chrono::steady_clock::now();
         cullClusters(chunk.clusters, glm::mat3(1.0f), chunk.origin, view, ranges, counters);
         cullMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
         share += 1.0 - double(counters.trianglesCulled) / double(tris);
-        std::printf("    looking %s: %zu ranges, clusters kept %zu, off screen %zu, facing away %zu\n",
+        std::printf("    looking %s: %zu ranges, clusters kept %zu, off screen %zu, facing away %zu, other level %zu\n",
                     dir == 0 ? "north" : dir == 1 ? "east" : dir == 2 ? "south" : "west", ranges.size(), counters.drawn,
-                    counters.culledFrustum, counters.culledBackface);
+                    counters.culledFrustum, counters.culledBackface, counters.culledLod);
     }
     share /= 4.0;
+    // From the air (and from across the city), where detail levels pay off most.
+    for (float up : {60.0f, 250.0f, 700.0f, 20000.0f}) {
+        const glm::vec3 air = corner + glm::vec3(-up, up, world.chunkSize() * 0.5f);
+        const glm::mat4 vp = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 40000.0f) *
+                             glm::lookAt(air, corner + glm::vec3(world.chunkSize() * 0.5f, 0.0f, world.chunkSize() * 0.5f), glm::vec3(0, 1, 0));
+        size_t drawnFlat = 0, drawnLod = 0;
+        for (int lod = 0; lod < 2; ++lod) {
+            ClusterView view;
+            view.frustum = Frustum(vp);
+            view.cones = true;
+            view.camera = air;
+            view.lod = lod == 1;
+            view.lodCamera = air;
+            view.lodScale = clusterLodScale(1.0f / std::tan(glm::radians(30.0f)), 1080.0f);
+            std::vector<IndexRange> ranges;
+            ClusterCounters counters;
+            cullClusters(chunk.clusters, glm::mat3(1.0f), chunk.origin, view, ranges, counters);
+            (lod ? drawnLod : drawnFlat) = tris - counters.trianglesCulled;
+        }
+        std::printf("    from %.0f m up and away: %zu triangles with detail levels, %zu without\n", up, drawnLod, drawnFlat);
+        {
+            ClusterView v;
+            v.frustum = Frustum(glm::ortho(-1e4f, 1e4f, -1e4f, 1e4f, -1e4f, 1e4f));
+            v.ignoreNear = true;
+            v.lod = true;
+            v.lodCamera = air;
+            v.lodScale = clusterLodScale(1.0f / std::tan(glm::radians(30.0f)), 1080.0f);
+            std::vector<IndexRange> rr;
+            ClusterCounters cc;
+            cullClusters(chunk.clusters, glm::mat3(1.0f), chunk.origin, v, rr, cc, 1000000);
+            size_t t1 = 0, t0 = 0;
+            const double a1 = rangesArea(chunk, rr, t1);
+            std::vector<IndexRange> whole{{0, uint32_t(chunk.drawnIndexCount())}};
+            const double a0 = rangesArea(chunk, whole, t0);
+            std::printf("      area all levels picked %.4f of the original (%zu tris)\n", a1 / a0, t1);
+        }
+        if (up > 600.0f && up < 1000.0f)
+            check(drawnLod <= drawnFlat, "from 700 m the levels never draw more (share)", double(drawnLod) / double(std::max<size_t>(drawnFlat, 1)));
+        if (up > 10000.0f)
+            check(drawnLod * 4 < drawnFlat, "from 20 km a fraction of the original (share)", double(drawnLod) / double(std::max<size_t>(drawnFlat, 1)));
+    }
     check(share < 0.6, "street camera draws only part of the chunk (share of triangles kept, mean of 4 directions)", share);
     check(cullMs / 4.0 < 5.0, "culling one chunk takes (ms, mean)", cullMs / 4.0);
 }
@@ -313,6 +463,7 @@ int main()
 {
     checkBuild();
     checkCulling();
+    checkLevels();
     checkOcclusion();
     checkRealChunk();
     if (g_failures)
