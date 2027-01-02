@@ -143,6 +143,9 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "props/StreetKit.h"
+#include "PowerLines.h"
+#include "weather/Felled.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -461,6 +464,7 @@ bool writeRadioDemo(const std::string& path)
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
+//   --no-vrs                   no variable rate shading (Direct3D 12, VRS Tier 2 cards), to compare
 //   --shadows N                the Shadows setting for this run only (0 off .. 4), not saved
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -498,7 +502,7 @@ bool writeRadioDemo(const std::string& path)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
-//   --drive M                  start at the wheel of car model M (0-7) on the road by the start
+//   --drive M                  start at the wheel of car model M (its number or slug) on the road by the start
 //   --engine-on                ... with its engine running and its lights on (stills)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --texture-use SIZE         log which texture sets come close enough for their top mip (as SIZE px sets) every
@@ -508,6 +512,7 @@ bool writeRadioDemo(const std::string& path)
 //   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
 //                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
+//   --boost-at N               the dev menu's car boost on, held down from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
 //   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
@@ -632,6 +637,9 @@ bool writeRadioDemo(const std::string& path)
 //   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
+//   --heat-test N              at frame N: two cars parked side by side 1.2 m apart, 6 m ahead of Teo; the near one alight
+//                              (past its blast), no fire engines (traffic keeps back): the other chars on the side facing it, its
+//                              lamps on that side burst, and it catches ~2 min on
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -844,6 +852,7 @@ struct Options {
     long leversFrom = 0;
     bool seatView = false; // --seat-view: with --drive and --fly-at F, from frame F the camera at the driver's eyes
     long brakeAt = -1;
+    long boostAt = -1;                 // --boost-at N: the dev boost on and held from frame N (driving checks)
     long handbrakeAt = -1;
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
@@ -943,6 +952,7 @@ struct Options {
     int localExposure = -1;            // --local-exposure N (0 off .. 3 strong; -1 = the setting)
     bool showLocalExposure = false;    // --show-local-exposure: heat map of what local exposure lifts (blue) and pulls down (red)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
+    bool noVrs = false;                // --no-vrs: no variable rate shading this run (to compare)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
@@ -1099,6 +1109,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    long heatTest = -1;
     long cookOffAt = -1; // --cook-off-at F: at frame F the car nearest the camera goes up (pictures of a car blast)
     int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
     float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
@@ -1319,7 +1330,16 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--engine-on")) {
             o.engineOn = true;
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
-            o.drive = int(std::strtol(argv[++i], nullptr, 10));
+            const char* which = argv[++i];
+            char* end = nullptr;
+            o.drive = int(std::strtol(which, &end, 10));
+            if (end == which) { // a slug: pierced-arrogant-xt-pumper
+                o.drive = -1;
+                const auto& list = sandbox::carCatalogue();
+                for (size_t k = 0; k < list.size(); ++k)
+                    if (sandbox::carSlug(list[k]) == which)
+                        o.drive = int(k);
+            }
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
         } else if (!std::strcmp(argv[i], "--show-shot")) {
@@ -1440,6 +1460,8 @@ Options parseOptions(int argc, char** argv)
             o.noHud = true; // a clean picture
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
+        } else if (!std::strcmp(argv[i], "--no-vrs")) {
+            o.noVrs = true;
         } else if (!std::strcmp(argv[i], "--police-lights") && i + 1 < argc) {
             o.policeLights = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
@@ -1676,6 +1698,8 @@ Options parseOptions(int argc, char** argv)
             o.facadeKg = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crater-stage") && i + 1 < argc) {
             o.craterStage = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--boost-at") && i + 1 < argc) {
+            o.boostAt = std::strtol(argv[++i], nullptr, 10);
         } else {
             matched = false;
         }
@@ -2117,6 +2141,8 @@ Options parseOptions(int argc, char** argv)
             o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
         } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
             o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--heat-test") && i + 1 < argc) {
+            o.heatTest = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--car-fire-out")) {
             o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
@@ -2423,6 +2449,7 @@ constexpr float kCarDetailDistance = 32.0f;
 // is a few dozen pixels across): at 32 m the swap to the far body's tinted windows and thinner shell showed.
 constexpr float kCarMidReach = 60.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
+constexpr float kCarBoostBurst = 1.0f;     // s: a tap of the dev boost key
 // A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
 // 200 km/h head-on that's still half a second), a few milliseconds of uploads a frame (CarMeshes, VehicleMemory).
 constexpr float kCarNearReach = kCarDetailDistance + 60.0f;
@@ -2717,6 +2744,8 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    sandbox::streetkit::Models streetKit; // vvslov's street props, where they've been fetched (props/StreetKit.h)
+    streetKit.load(textureLibrary);
     auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
     auto clutterKitData = sandbox::interiors::loadClutterKit(textureLibrary);  // and one for the clutter
     // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
@@ -2794,6 +2823,19 @@ int run(int argc, char** argv, bool timeTravel)
         const auto& own = near ? periodPropMeshes : periodPropFarMeshes;
         return own[size_t(kind)] ? own[size_t(kind)].get() : (near ? streetPropMeshes : streetPropFarMeshes)[size_t(kind)].get();
     };
+    // One prop's mesh `distance` m away: vvslov's model where one stands there (its level of detail by distance),
+    // else the older one of its kind. `shadow`: what its shadow uses.
+    auto streetPropMeshAt = [&](const sandbox::StreetProp& p, float distance, const redline::Mesh*& shadow) -> const redline::Mesh* {
+        shadow = nullptr;
+        if (!periodPropMeshes[size_t(p.kind)])
+            if (const redline::Mesh* m = streetKit.mesh(p, distance, &shadow))
+                return m;
+        const float detail = sandbox::streetPropDetailDistance(p.kind);
+        const bool near = distance < detail;
+        if (near)
+            shadow = streetPropMesh(p.kind, false); // far cascades: the simple one
+        return streetPropMesh(p.kind, near);
+    };
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
@@ -2803,6 +2845,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<sandbox::ParkedSlot> parked;
         std::unique_ptr<redline::Mesh> decals; // stains, cracks, litter (null: none)
         glm::vec3 centre{0.0f};
+        std::vector<sandbox::PoleSite> poles; // the wooden poles along its roads, drawn as vvslov's (props/StreetKit)
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
@@ -4168,6 +4211,10 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    // A wreck with its hood sprung or gone shows the car's own engine bay when its full model is held.
+    damageView.ownBay = [&](int model, float dist) -> const redline::Mesh* {
+        return model >= 0 && size_t(model) < sim.carModels().size() ? oneOffDetail.bay(model, sim.carModels()[size_t(model)], dist) : nullptr;
+    };
     // (Torn-off wheels are drawn with their model's wheel mesh, looked up every frame: a supercar's
     // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
     // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)
@@ -4315,6 +4362,7 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
+        renderer.variableRateShading = settings.variableRateShading && !opt.noVrs;
         renderer.reflectionsEnabled = settings.reflections;
         renderer.setLocalExposureLevel(opt.localExposure >= 0 ? opt.localExposure : settings.localExposure);
         renderer.showLocalExposure = opt.showLocalExposure;
@@ -4373,6 +4421,8 @@ int run(int argc, char** argv, bool timeTravel)
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
     bool infiniteAmmo = false;
+    bool devCarBoost = opt.boostAt >= 0; // dev menu VEHICLES: "Boost for cars" (its key: Controls, "Boost")
+    float carBoostBurst = 0.0f;          // s left of a tapped burst
     struct Scheduled {
         float at;
         std::function<void()> run;
@@ -4912,6 +4962,10 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + vehicleName(model));
             };
+            dev.addToggle("VEHICLES", "Boost for cars",
+                          "The Boost key (Left Alt; change it in Settings > Controls, In vehicles) shoves the car you drive forward: "
+                          "a tap gives a burst of about a second, holding it keeps it going. Testing only.",
+                          [&] { return devCarBoost; }, [&](bool v) { devCarBoost = v; carBoostBurst = 0.0f; });
             dev.addHeader("VEHICLES", "SHOWROOM");
             dev.addButton("VEHICLES", "Go to the showroom", "A hall off the map with every vehicle in the game, row by row by class, all drivable.",
                           [&, enterShowroom] { enterShowroom(""); });
@@ -5907,6 +5961,7 @@ int run(int argc, char** argv, bool timeTravel)
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
             dev.addToggle("DEBUG", "Ray-traced AO", "", [&] { return renderer.rayTracing; }, [&](bool v) { renderer.rayTracing = v; });
+            dev.addToggle("DEBUG", "Variable rate shading", "", [&] { return renderer.variableRateShading; }, [&](bool v) { renderer.variableRateShading = v; });
             dev.addToggle("DEBUG", "PBR range check",
                           "Paints surfaces by base colour: red too dark for any real surface, yellow only for tyres/coal/black paint, "
                           "blue brighter than snow, magenta a metal too dark; the rest in grey.",
@@ -7921,8 +7976,15 @@ int run(int argc, char** argv, bool timeTravel)
                 in.vehicleCommands.insert(in.vehicleCommands.end(), keys.commands.begin(), keys.commands.end());
                 in.duck = keys.duck;
                 in.flashHighBeams = keys.flashHigh;
+                // The dev boost: a tap is a burst, a hold keeps it going (testing; off unless the dev menu turned it on).
+                if (devCarBoost && keys.boostTapped)
+                    carBoostBurst = std::max(carBoostBurst, kCarBoostBurst);
+                const bool scripted = opt.boostAt >= 0 && frame >= opt.boostAt;
+                in.carBoost = devCarBoost && !vehicleMenu.open() && (keys.boostHeld || carBoostBurst > 0.0f || scripted);
+                carBoostBurst = std::max(0.0f, carBoostBurst - dt);
             } else {
                 vehicleKeys.reset();
+                carBoostBurst = 0.0f;
             }
             if (vmOut.drive == sandbox::ui::DriveAction::CameraDistance) {
                 cameraDistancePick = (cameraDistancePick + 1) % 3;
@@ -8348,6 +8410,26 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
                 sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
+            if (frame == opt.heatTest && !sim.playerCar()) {
+                // Fire heat (fire/FireHeat.h): a burning car 6 m ahead of Teo and one parked 1.2 m beyond it, side by side.
+                const glm::vec3 feet = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+                // (Both side on to Teo; the one alight nearer, so the side of the other that faces it faces him too.)
+                const glm::vec3 at = feet + ahead * 6.0f + glm::vec3(0.0f, 0.4f, 0.0f);
+                auto* burner = sim.spawnCar(0, 0x808080u, at, yaw + 1.5708f);
+                const float width = burner ? 2.0f * sim.carModels()[size_t(burner->model)].halfExtents.x : 1.9f;
+                auto* next = burner ? sim.spawnCar(0, 0x808080u, at + ahead * (width + 1.2f), yaw + 1.5708f) : nullptr;
+                if (burner && next) {
+                    sim.services().maxEngines = 0; // (no one comes to put it out)
+                    sim.services().igniteCar(*burner, 0.0f);
+                    sim.services().ageCarFires(110.0f, false);
+                    redline::log::info("Heat test: car " + std::to_string(burner->id) + " alight, car " + std::to_string(next->id) +
+                                       " beside it");
+                } else {
+                    redline::log::info("Heat test: no room to park the two cars");
+                }
+            }
             if (frame == opt.cookOffAt)
                 redline::log::info(sim.cookOffNearestCar(flying ? camera.position : here, 0.05f) ? "A car is going up" : "No car near enough to blow up");
             if (window.wasKeyPressed(redline::Key::Comma)) {
@@ -10590,6 +10672,10 @@ int run(int argc, char** argv, bool timeTravel)
             drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
+            // Where his hands hold things, for the weapon, his aim, the muzzle, a throw and the bow string: his own
+            // hand skeleton (the default one at his size without one), in the grip it is in now.
+            sim.combat().setHands(sandbox::combat::handHoldFrom(
+                playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig().scaled(sim.rig().scale())));
             // The phone in his right hand.
             if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
@@ -11182,6 +11268,14 @@ int run(int argc, char** argv, bool timeTravel)
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
         bool heavyPiecesDrawn = false; // its full model drew them already
+        // Which car is being drawn (set by the car and traffic loops; null: no memory of it), and which detail each
+        // drew at last frame: a car swaps body and wheels only once it is well past the line, not back and forth
+        // on it. Standing about 14 m from a stopped car, the camera's sway crossed the wheels' line every few
+        // frames and the spokes jumped between the two wheel models (vvslov's 12-29 playtest, 0:57).
+        const void* drawKey = nullptr;
+        static std::unordered_map<const void*, uint8_t> detailWas, detailNow;
+        detailWas.swap(detailNow);
+        detailNow.clear();
         // Rooms and portals: inside one of the generated buildings, only the rooms seen through its
         // doors, stair wells and windows are drawn, and the street only where a window or an open
         // door shows it: cars, people and their props out there aren't posed or drawn when none does,
@@ -11238,11 +11332,23 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
                                          : glm::length(pos - viewPos);
+            // (Bit 1: within the near distance last frame; bit 2: within the mid distance.)
+            const auto was = drawKey ? detailWas.find(drawKey) : detailWas.end();
+            const uint8_t lastDetail = was != detailWas.end() ? was->second : uint8_t(0xff);
+            auto within = [&](float line, uint8_t bit) {
+                constexpr float kBand = 1.5f; // m either side of the line
+                if (lastDetail == 0xff)
+                    return dist < line;
+                return (lastDetail & bit) ? dist < line + kBand : dist < line - kBand;
+            };
             const CarMeshes& cm = carMeshes[size_t(model)];
-            const bool near = dist < (cm.bodyMid ? kCarMidReach : kCarDetailDistance);
+            const bool near = within(cm.bodyMid ? kCarMidReach : kCarDetailDistance, 1);
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
-            const bool wheelNear = dist < kCarMidDistance;
+            const bool wheelNear = within(kCarMidDistance, 2);
+            const bool pastMid = !wheelNear;
+            if (drawKey)
+                detailNow[drawKey] = uint8_t((near ? 1 : 0) | (wheelNear ? 2 : 0));
             // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
@@ -11266,7 +11372,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (!cm.lightPieces.empty() && !heavyPiecesDrawn) {
                 // A heavy truck's work pieces (landing legs, cargo doors, a dump body...), at the level its body is
                 // drawn at (a crashed or dented body is the near one), each where its job control has it.
-                const int level = bodyDrawn || bodyOverride ? 1 : !near ? 3 : (cm.bodyMid && dist > kCarMidDistance) ? 2 : 1;
+                const int level = bodyDrawn || bodyOverride ? 1 : !near ? 3 : (cm.bodyMid && pastMid) ? 2 : 1;
                 static const sandbox::OneOffPose rest;
                 std::vector<glm::mat3> turn;
                 std::vector<glm::vec3> shift;
@@ -11279,7 +11385,7 @@ int run(int argc, char** argv, bool timeTravel)
             heavyPiecesDrawn = false;
             if (!bodyDrawn) {
                 const redline::Mesh* bodyMesh = (near && cm.body ? cm.body : cm.bodyFar).get();
-                if (near && cm.bodyMid && (dist > kCarMidDistance || !cm.body))
+                if (near && cm.bodyMid && (pastMid || !cm.body))
                     bodyMesh = cm.bodyMid.get();
                 instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
                 if (near && !bodyOverride) {
@@ -11513,6 +11619,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Is the camera inside a car's cabin, or right at one of its open doors? (Lets the exposure open up
         // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
+            drawKey = &*c;
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
             if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
@@ -11710,6 +11817,7 @@ int run(int argc, char** argv, bool timeTravel)
         for (const auto& a : sim.traffic().agents()) {
             if (a->car)
                 continue; // a physics car: drawn above with the rest
+            drawKey = &*a;
             const glm::vec3 pos = glm::mix(a->previousPosition, a->position, blend);
             float dy = a->yaw - a->previousYaw;
             while (dy > 3.14159265f) dy -= 6.2831853f;
@@ -11719,6 +11827,7 @@ int run(int argc, char** argv, bool timeTravel)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawKey = nullptr; // (towed cars, show cars and the rest: no memory)
         drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
@@ -11740,6 +11849,56 @@ int run(int argc, char** argv, bool timeTravel)
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
         for (const sandbox::TrafficLightPlacement& t : trafficLights) {
+            // vvslov's mast arm (props/StreetKit), when fetched: its body, then each lens lit or dark.
+            if (const sandbox::streetkit::PieceLook arm = sandbox::streetkit::signalAt(*world.world, t.lx, t.lz, t.corner);
+                arm.piece >= 0) {
+                const float yaw = t.yaw + sandbox::streetkit::kSignalYaw;
+                const float c = std::cos(yaw), sn = std::sin(yaw);
+                const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                const float distance = glm::length(t.position - viewPos);
+                const redline::Mesh* shadow = nullptr;
+                if (const redline::Mesh* body = streetKit.mesh(arm, distance, &shadow)) {
+                    instances.push_back({body, rot, t.position});
+                    // The cross street's name, hanging from the arm.
+                    const sandbox::streetkit::PieceLook sign = sandbox::streetkit::mastArmNameSign();
+                    if (distance < 90.0f)
+                        if (const redline::Mesh* board = streetKit.mesh(sign, distance)) {
+                            const glm::vec3 at = t.position + rot * sandbox::streetkit::mastArmNameSignAt(arm.piece);
+                            instances.push_back({board, rot, at});
+                            if (const redline::Mesh* name = streetKit.nameFace(
+                                    sign.piece, 0, sandbox::streetkit::crossStreetName(*world.world, t.lx, t.lz, t.corner)))
+                                instances.push_back({name, rot, at});
+                        }
+                    using sandbox::streetkit::SignalLens;
+                    const SignalLens showing = t.signal == sandbox::Signal::Red      ? SignalLens::LensRed
+                                             : t.signal == sandbox::Signal::Yellow   ? SignalLens::LensAmber
+                                             : t.signal == sandbox::Signal::Green    ? SignalLens::LensGreen
+                                                                                     : SignalLens::kSignalLensCount;
+                    const bool powered = t.signal != sandbox::Signal::None;
+                    if (distance < 140.0f)
+                        for (int k = 0; k < SignalLens::kSignalLensCount; ++k) {
+                            // Walk with the green this way, don't walk otherwise; all dark without power.
+                            const bool lit = powered && (k == int(showing) || (k == SignalLens::LensWalk && showing == SignalLens::LensGreen) ||
+                                                         (k == SignalLens::LensDontWalk && showing != SignalLens::LensGreen));
+                            if (const redline::Mesh* lens = streetKit.lens(arm, SignalLens(k), lit))
+                                instances.push_back({lens, rot, t.position});
+                        }
+                    else if (powered)
+                        if (const redline::Mesh* lens = streetKit.lens(arm, showing, true))
+                            instances.push_back({lens, rot, t.position});
+                    if (powered && night && distance < 240.0f) {
+                        redline::LocalLight glow;
+                        glow.position = t.position + rot * sandbox::streetkit::signalGlowPoint(arm.piece, showing);
+                        glow.direction = glm::normalize(rot * glm::vec3(0.0f, -0.5f, 1.0f));
+                        glow.cosOuter = -0.3f;
+                        glow.cosInner = 0.4f;
+                        glow.radius = 14.0f;
+                        glow.color = sandbox::trafficLightGlowColour(t.signal);
+                        renderer.localLights.push_back(glow);
+                    }
+                    continue;
+                }
+            }
             const float c = std::cos(t.yaw), sn = std::sin(t.yaw);
             const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
             instances.push_back({trafficLightPole.get(), rot, t.position});
@@ -12180,6 +12339,8 @@ int run(int argc, char** argv, bool timeTravel)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
+                        if (sandbox::streetkit::polesReady()) // (the close-up chunks leave them out: PowerLines.h)
+                            sandbox::polesForBlock(w, bx, bz, extras.poles);
                         {
                             redline::MeshData decals;
                             sandbox::decalsForBlock(w, bx, bz, decals);
@@ -12265,6 +12426,19 @@ int run(int argc, char** argv, bool timeTravel)
                         drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
                         drawCarSnow(s.model, s.position, rot, sim.weather().groundAt(s.position).snowDepth * 0.95f, true);
                     }
+                    for (const sandbox::PoleSite& pole : it->second.poles) {
+                        const glm::vec3 d = pole.base - viewPos;
+                        if (glm::dot(d, d) > 300.0f * 300.0f || (sandbox::anyFelled() && sandbox::felled(sandbox::FelledKind::Pole, pole.id)))
+                            continue; // (one a storm brought down lies where it fell: weather/StormDamageView)
+                        const sandbox::streetkit::PieceLook look = sandbox::streetkit::poleAt(pole.id, pole.transformer);
+                        const redline::Mesh* shadow = nullptr;
+                        if (const redline::Mesh* m = streetKit.mesh(look, std::sqrt(glm::dot(d, d)), &shadow)) {
+                            const float yaw = sandbox::streetkit::poleYaw(pole.along);
+                            const float c = std::cos(yaw), sn = std::sin(yaw);
+                            instances.push_back({m, glm::mat3{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)}, pole.base});
+                            instances.back().shadowMesh = shadow;
+                        }
+                    }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);
                         const glm::vec3 d = p.position - viewPos;
@@ -12278,9 +12452,20 @@ int run(int argc, char** argv, bool timeTravel)
                         if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 255.0f * 255.0f) {
                             // A warm pool of light on the pavement and road below.
                             // Each lamp a real fixture (sodium, LED, metal halide, mercury: StreetProps.h).
-                            const sandbox::StreetLampFixture fx = sandbox::streetLampFixture(w, p.position);
+                            sandbox::StreetLampFixture fx = sandbox::streetLampFixture(w, p.position);
+                            fx.fixture = sandbox::streetkit::lampFixture(p, fx.fixture); // vvslov's cobra heads: road lamps
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
+                            glm::vec3 head, aim;
+                            if (!periodPropMeshes[size_t(p.kind)] && sandbox::streetkit::lightAt(p, head, aim)) {
+                                lamp.position = head - glm::vec3(0.0f, 0.15f, 0.0f); // (just under the lens)
+                                const float cone = sandbox::streetkit::parts(p.piece).lights.front().cone;
+                                if (cone < 359.0f) { // a cobra head's optic throws its light down and along the road
+                                    lamp.direction = aim;
+                                    lamp.cosOuter = std::cos(glm::radians(std::min(cone * 0.5f + 10.0f, 89.0f)));
+                                    lamp.cosInner = std::cos(glm::radians(cone * 0.5f - 15.0f));
+                                }
+                            }
                             lamp.radius = redline::photometry::fixtureRadius(fx.fixture);
                             lamp.color = redline::photometry::fixtureColor(fx.fixture) * lampPower;
                             if (fx.cycling) {
@@ -12300,12 +12485,19 @@ int run(int argc, char** argv, bool timeTravel)
                                          sim.grid().power({p.position.x, p.position.z});
                             renderer.localLights.push_back(tube);
                         }
-                        const float detail = sandbox::streetPropDetailDistance(p.kind);
-                        const bool near = glm::dot(d, d) < detail * detail;
-                        instances.push_back({streetPropMesh(p.kind, near), rot, p.position,
+                        if (p.kind == sandbox::StreetPropKind::StopSign && glm::dot(d, d) < 70.0f * 70.0f) {
+                            // A stop sign's post carries its corner's two street names.
+                            int names[2];
+                            sandbox::streetkit::streetNames(w, p, names);
+                            for (int b = 0; b < 2; ++b)
+                                if (const redline::Mesh* name = streetKit.nameFace(p.piece, b, names[b]))
+                                    instances.push_back({name, rot, p.position});
+                        }
+                        const redline::Mesh* shadow = nullptr;
+                        instances.push_back({streetPropMeshAt(p, std::sqrt(glm::dot(d, d)), shadow), rot, p.position,
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
-                        if (near)
-                            instances.back().shadowMesh = streetPropMesh(p.kind, false); // far cascades: the simple one
+                        if (shadow)
+                            instances.back().shadowMesh = shadow;
                     }
                 }
             if (streetPropCache.size() > 4000) { // wandered far: forget the old streets
@@ -12318,12 +12510,11 @@ int run(int argc, char** argv, bool timeTravel)
                 const float range = sandbox::streetPropDrawDistance(k.prop.kind);
                 if (glm::dot(d, d) > range * range)
                     continue;
-                const float detail = sandbox::streetPropDetailDistance(k.prop.kind);
-                const bool near = glm::dot(d, d) < detail * detail;
-                instances.push_back({streetPropMesh(k.prop.kind, near), glm::mat3_cast(k.rotation),
+                const redline::Mesh* shadow = nullptr;
+                instances.push_back({streetPropMeshAt(k.prop, std::sqrt(glm::dot(d, d)), shadow), glm::mat3_cast(k.rotation),
                                      k.position, glm::vec4(0.0f)});
-                if (near)
-                    instances.back().shadowMesh = streetPropMesh(k.prop.kind, false);
+                if (shadow)
+                    instances.back().shadowMesh = shadow;
             }
             // Ironback Outdoor's shop floor sounds and lights like an indoor room.
             const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();

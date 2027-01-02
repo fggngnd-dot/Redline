@@ -92,6 +92,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Redline-Vehicles for the far-body loader). New spec
   key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
   the work cabs that cut the card's pale strip into a sawtooth).
+  The sixth batch covers the next most-seen traffic: the two box vans in everyday traffic (G-650 Mover 26, Hikari
+  16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
+  Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
+  grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
@@ -133,6 +137,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+  A handed-over emergency vehicle's flashing lamps (`lamp_beacon_red` / `_blue` in its file, the `beacon`
+  boxes in its `.parts`) light on the lamps' own faces (`ServiceView::lightBar`), found in its body and its
+  work pieces inside each box: a box is drawn lit only when no faces are found and it is lamp-sized (35 cm).
+  Lighting the whole box made a fire truck's row of side LEDs one glowing slab down its flank.
 - **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
   Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
   keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`
@@ -533,6 +541,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
   while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
   `--crash-demo N close` puts the camera a few metres from the barrier hit.
+- **Engine bays**: when a hit car's hood is no longer shut, the bay under it is the car's own. Within
+  20 m, while its full model is held (`OneOffDetail::bay`), the body triangles under the hood are cut
+  out of it once and drawn moving with the engine as the nose is pushed in. Further off, or for a car
+  without a full model, a shaded stand-in is drawn (engine, battery, air box), with a finned radiator
+  and fan only when the car's own body has no cooling stack. The front bumper piece takes only its outer
+  skin (within 9 cm of the car's outline), so the radiator, condenser and fans stay with the car when it
+  comes off.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are

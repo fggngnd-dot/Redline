@@ -442,6 +442,15 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
     m_combat->setTargets(m_allTargets.get());
+    m_combat->ghostRay = [this](const glm::vec3& from, const glm::vec3& dir, float range, float& distance, glm::vec3& normal) {
+        return trafficEnabled ? m_traffic->raycastGhost(from, dir, range, distance, normal) : 0u;
+    };
+    m_combat->solidGhost = [this](uint32_t ghost) {
+        Car* car = m_traffic->makeSolid(ghost);
+        redline::log::info("Combat: hit a far car with no body yet (traffic " + std::to_string(ghost) + ")" +
+                           (car ? ": a physics car now" : ": stays a ghost (no ground under it yet)"));
+        return car;
+    };
     m_hunting = std::make_unique<hunting::Hunting>();
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
@@ -2042,6 +2051,7 @@ void Simulation::lookAround(const SimInput& input)
             o.velocity = {v.x, v.z};
             o.halfLength = md.halfExtents.z;
             o.halfWidth = md.halfExtents.x;
+            o.burning = m_services->hasFire(car->id); // (traffic keeps back from it: Traffic.cpp)
             o.carId = car->id;
             o.player = car.get() == m_playerCar;
             if (o.player && p.y - groundUnder(o.position) > 2.0f)
@@ -2547,6 +2557,16 @@ void Simulation::step(const SimInput& rawInput)
         for (vehicles::Command c : input.vehicleCommands)
             vc.command(c);
         vc.setHighBeamFlash(input.flashHighBeams);
+        if (input.carBoost && m_playerCar->vehicle) {
+            // Testing (dev menu "Boost for cars"): a shove along the car's nose, about 1.2 g on top of its own
+            // engine, easing off towards 110 m/s (~400 km/h). Pushed at the centre of mass, so it doesn't lift the nose.
+            const glm::vec3 nose = m_playerCar->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            const float along = glm::dot(m_playerCar->vehicle->state().velocity, nose);
+            const float ease = std::clamp(1.0f - along / 110.0f, 0.0f, 1.0f);
+            const float mass = m_playerCar->vehicle->settings().mass;
+            m_physics->bodies().AddForce(m_playerCar->vehicle->body(), toJolt(nose * (12.0f * mass * ease)));
+            m_physics->bodies().ActivateBody(m_playerCar->vehicle->body());
+        }
     }
     if (input.leaveRunning && !m_playerCar && m_cars->lastCarId)
         for (const auto& c : m_cars->cars())
@@ -4081,16 +4101,18 @@ void Simulation::stepFireHeat()
                     d.scorch = soak->scorch[f];
                     c.dents.push_back(d);
                 }
-                if (popped & (1 << f)) {
-                    // The lamps at that end burst: a dent that shatters the lenses there (no depth).
-                    Dent d;
-                    d.point = point;
-                    d.direction = -fire::HeatExposure::kFaceOut[f];
-                    d.shatter = std::min(0.9f, md.halfExtents.x * 0.9f);
-                    c.dents.push_back(d);
-                    if (m_lampPops.size() < 64)
-                        m_lampPops.push_back({car->id, f});
-                }
+            }
+            for (int k = 0; k < fire::HeatExposure::kCorners && soak; ++k) {
+                if (!(popped & (1 << k)))
+                    continue;
+                // The lamps at that corner burst: a dent that shatters the lenses there (no depth).
+                Dent d;
+                d.point = fire::HeatExposure::kCornerAt[k] * md.halfExtents;
+                d.direction = -glm::normalize(fire::HeatExposure::kCornerAt[k] * glm::vec3(1.0f, 0.0f, 1.0f));
+                d.shatter = 0.45f;
+                c.dents.push_back(d);
+                if (m_lampPops.size() < 64)
+                    m_lampPops.push_back({car->id, k});
             }
             ++c.damageVersion;
         }

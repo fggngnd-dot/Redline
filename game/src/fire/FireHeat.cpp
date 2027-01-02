@@ -47,6 +47,8 @@ glm::vec3 FireHeat::from(const glm::vec3& p, uint32_t skipCar) const
 
 const glm::vec3 HeatExposure::kFaceAt[kFaces] = {
     {1.0f, 0.9f, 0.0f}, {-1.0f, 0.9f, 0.0f}, {0.0f, 0.9f, 1.0f}, {0.0f, 0.9f, -1.0f}, {0.0f, 1.9f, -0.1f}};
+const glm::vec3 HeatExposure::kCornerAt[kCorners] = {
+    {0.8f, 0.75f, 0.97f}, {-0.8f, 0.75f, 0.97f}, {0.8f, 0.85f, -0.97f}, {-0.8f, 0.85f, -0.97f}};
 const glm::vec3 HeatExposure::kFaceOut[kFaces] = {
     {1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}};
 
@@ -74,13 +76,15 @@ bool HeatExposure::soak(uint32_t carId, const float q[kFaces], float dt, float n
             c.scorch[f] = r;
             changed = true;
         }
-        // Lamp lenses and bulbs there crack and pop (~500 kJ/m²: polycarbonate softens, hot glass meets cold).
-        if (!c.lampsGone[f] && c.dose[f] > 500.0f && (f == 2 || f == 3)) {
-            c.lampsGone[f] = true;
-            changed = true;
-            popped |= 1 << f;
-        }
     }
+    // The lamps at each corner: the end's dose or the side's, whichever is more (faces 0 right, 1 left, 2 front, 3 back).
+    static const int kEnd[kCorners] = {2, 2, 3, 3}, kSide[kCorners] = {0, 1, 0, 1};
+    for (int k = 0; k < kCorners; ++k)
+        if (!c.lampsGone[k] && std::max(c.dose[kEnd[k]], c.dose[kSide[k]]) > 400.0f) {
+            c.lampsGone[k] = true;
+            changed = true;
+            popped |= 1 << k;
+        }
     c.hot = hottest > kIgnite ? c.hot + dt : std::max(0.0f, c.hot - dt * 0.5f);
     return c.hot >= kIgniteAfter;
 }
