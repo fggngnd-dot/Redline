@@ -303,9 +303,9 @@ SPECS = {
     # steel dashes in a clear coat, chrome-ringed amber dials, thin hard-plastic rims, pleated vinyl benches (no stitching:
     # heat-welded pleats), rubber or loop carpet; the Laureate in leather over the car's own wood.
     "garland-crestway": dict(seat=(VINYL, VINYL), stitches=False, front_bench=True, band=GLOSS, thread=(.30, .30, .31), wheel=SOFT,
-                             cluster=(1.0, .80, .45), crease=44, lo=.05, hi=.62, carpet=.30, gear=(), toe_board=True, keep_floor=True),
+                             cluster=(1.0, .80, .45), crease=44, lo=.05, hi=.62, carpet=.30, gear=(), toe_board=True, keep_floor=True, keep_metal=True, mark_rest=True, game_marks=True),
     "regent-laureate": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .58, .50), crease=50.0, cluster=(.75, .90, 1.0),
-                            lo=.05, hi=.62, carpet=.30, wheel=LEATHER),
+                            lo=.05, hi=.62, carpet=.30, wheel=LEATHER, keep_metal=True, keep_floor=True, mark_rest=True, game_marks=True),
 
 }
 
@@ -554,6 +554,13 @@ def apply(mesh, code, spec, wear=None):
         # (still marked as inside, uv.y -1: unmarked, the game took them for the outside and caked road grime on them,
         # which is what smeared the lettering)
         vi = np.unique(T[left].ravel())
+        U[vi[U[vi, 1] > -1.5], 1] = -1.0
+    if spec.get("keep_metal"):
+        # (the 1950s cars' dash: the chrome strip under the radio, the switch panel's bright toggles and the radio bezel
+        # are bare Metal, and toned as trim they went to dull dark grey) bare metal inside the cabin keeps the model's look
+        metal = (np.abs(M[T].mean(1) - 12) < .5) & (code > 0)
+        code = np.where(metal, 0, code)
+        vi = np.unique(T[metal].ravel())
         U[vi[U[vi, 1] > -1.5], 1] = -1.0
     sel = code > 0
     if not sel.any():
