@@ -25,6 +25,10 @@ struct HandHold {
     // The hand's grip point in its forearm's space; not known, the default hand's closed round a handle.
     glm::vec3 local(bool left, float scale) const;
     glm::vec3 world(const redline::physics::BoneTransform& fore, bool left, float scale) const;
+    // The closed hand's knuckle line in its forearm's space, from the little finger's knuckle to the index's (unit):
+    // the way a handle runs through the fist, thumb side. Not known, the default hand's.
+    std::array<glm::vec3, 2> knuckles{};
+    glm::vec3 knuckleLine(bool left) const;
 };
 // From a person's posed hands and their own hand skeleton. (REDLINE_OLD_WEAPON_GRIP=1: kPalmAlongForearm down
 // the forearm, as before.)

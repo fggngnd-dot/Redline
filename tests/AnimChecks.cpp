@@ -489,5 +489,52 @@ int main()
         check(thirdPerson > 0.04f, "behind him they stay at the shoulder, off his eye (m)", thirdPerson);
     }
 
+    // --- Raised guns: the fists close round their grips ---
+    // Each hand's knuckle line (little finger's knuckle to the index's) runs the way its grip does: the shooting
+    // hand's index up toward the slide or receiver, the pistol's support hand the same way round the shooting hand,
+    // a long gun's support hand along the handguard toward the muzzle. (First person, 01-02: the forearms weren't
+    // turned for it, and the support hand met the pistol side on, fingers standing up beside it.)
+    {
+        using sandbox::combat::WeaponId;
+        const DetailRig hands = defaultDetailRig();
+        float worstR = 1.0f, worstL = 1.0f, worstFore = 1.0f;
+        for (const WeaponId id : {WeaponId::Pistol, WeaponId::Rifle, WeaponId::Shotgun}) {
+            for (const float pitch : {-0.4f, 0.0f, 0.35f}) {
+                for (const bool atEye : {false, true}) {
+                    const sandbox::motion::GripPair g = sandbox::motion::gripsForWeapon(int(id));
+                    DetailPose handPose;
+                    handPose.left = gripPose(g.left, Side::Left, hands);
+                    handPose.right = gripPose(g.right, Side::Right, hands);
+                    sandbox::combat::WeaponHold hold;
+                    hold.style = sandbox::combat::weaponInfo(id).hold;
+                    hold.muzzle = sandbox::combat::weaponInfo(id).muzzle;
+                    hold.aiming = true;
+                    hold.aimPitch = pitch;
+                    hold.atEye = atEye;
+                    hold.sight = sandbox::combat::sightLine(id);
+                    hold.hands = sandbox::combat::handHoldFrom(handPose, hands);
+                    HumanoidPose pose;
+                    sandbox::combat::applyWeaponHold(pose, hold, rig);
+                    std::array<BoneTransform, BoneCount> core;
+                    rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), core);
+                    std::array<BoneTransform, DetailCount> d;
+                    detailTransforms(core, handPose, hands, d);
+                    const glm::vec3 kr = glm::normalize(d[IndexR1].position - d[PinkyR1].position);
+                    const glm::vec3 kl = glm::normalize(d[IndexL1].position - d[PinkyL1].position);
+                    const bool pistol = hold.style == sandbox::combat::HoldStyle::Pistol;
+                    worstR = std::min(worstR, glm::dot(kr, hold.upModel));
+                    (pistol ? worstL : worstFore) = std::min(pistol ? worstL : worstFore, glm::dot(kl, pistol ? hold.upModel : hold.forwardModel));
+                    if (std::getenv("ANIM_DEBUG"))
+                        std::printf("    %d pitch %.2f eye %d: right %.2f left %.2f\n", int(id), pitch, int(atEye),
+                                    glm::dot(kr, hold.upModel), glm::dot(kl, pistol ? hold.upModel : hold.forwardModel));
+                }
+            }
+        }
+        check(worstR > 0.7f, "raised guns: the shooting hand's knuckles run up the grip (cos)", worstR);
+        check(worstL > 0.75f, "and the pistol's support hand's round the shooting hand (cos)", worstL);
+        // (The forearm turns only so far: the handguard hand gets most of the way, from across it (cos -0.4) before.)
+        check(worstFore > 0.05f, "a long gun's support hand along the handguard, not across it (cos)", worstFore);
+    }
+
     return g_failures ? 1 : 0;
 }

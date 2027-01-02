@@ -72,6 +72,8 @@ go back behind him. **Settings → Gameplay → Camera** has the same choice (*C
   looking down you see his chest and arms, and his shadow on the ground is the whole of him, head and all.
 - Aiming a pistol, SMG, rifle, shotgun or launcher brings its sights up to his eye: you look straight down them,
   both hands on the gun, and the shot goes where the sights point (the aim is taken from his eye, not his chest).
+  Each fist closes round its grip: the shooting hand's index along the frame, the support hand round it on a
+  pistol or under the handguard on a long gun.
   The kick pushes the gun back and up into the view.
 - A scope, binoculars and seats with their own eye view (tandem cockpits, jump seats) keep their views.
 - In a car, on a bike or at a boat's helm, first person is the view from his eyes in the seat: the wheel, his
