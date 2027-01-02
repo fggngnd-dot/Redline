@@ -29,6 +29,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Third-party libraries are downloaded automatically the first time you configure.
 include(cmake/Dependencies.cmake)
+# Link-time and profile-guided optimisation (the x64-ship preset), after the libraries above.
+include(cmake/Optimize.cmake)
 # Free (CC0) textures and models, downloaded once into bin/assets.
 include(cmake/Assets.cmake)
 # The hand-built furniture, from private storage with your own GitHub sign-in (left out without it).
@@ -46,9 +48,23 @@ include(cmake/RepoAssets.cmake)
 include(cmake/VehiclePacks.cmake) # vvslov's vehicles, from the private Redline-Vehicles (needs a GitHub sign-in)
 include(cmake/PropPacks.cmake) # vvslov's street props, from the private Redline-Environment-Props (same sign-in)
 
+# The headless checks. Off in the x64-ship preset: with link-time optimisation every check
+# would redo the whole-program step when it links (minutes each, ~90 of them).
+if(REDLINE_LTO)
+    set(_checks_default OFF)
+else()
+    set(_checks_default ON)
+endif()
+option(REDLINE_BUILD_CHECKS "Build the headless checks (tests/)" ${_checks_default})
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it
-add_subdirectory(tests)    # headless checks
+if(REDLINE_BUILD_CHECKS)
+    add_subdirectory(tests)    # headless checks
+endif()
+
+foreach(_t RedlineEngine meshoptimizer RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
+    redline_pgo_target(${_t})
+endforeach()
 
 # In a Visual Studio solution, make the sandbox the project that runs on F5.
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT RedlineSandbox)

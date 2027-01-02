@@ -56,6 +56,7 @@ After an x64 Release build, `tools\windows\` has double-click shortcuts:
 | `7-night-rain.bat` | Night on wet streets |
 | `8-opengl-compare.bat` | The same game on the OpenGL renderer |
 | `9-benchmark.bat` | A 40-second fly-through and a speed report |
+| `18-benchmark-ship.bat` | The same benchmark on the x64 Ship build (link-time + profile-guided optimisation) |
 | `10-story-out.bat` ... `14-act-one-finale.bat` | Story missions (see [[Story, Jobs and Activities|Story-Jobs-and-Activities]]) |
 | `15-phone.bat`, `16-phone-camera.bat`, `17-gig-apps.bat`, `17-neon-wall.bat` | Teo's phone, its camera, gig apps, a wall of neon |
 | `run.bat` | Any flags you like, e.g. `run.bat --skip-menu --time 1` |
@@ -77,8 +78,30 @@ Set these in `CMakePresets.json` or with `-D` when configuring:
 | `REDLINE_DOWNLOAD_VEHICLES` | `ON` | Download vvslov's vehicles listed in `assets/vehicles.txt` and `assets/vehicle-lists/*.txt` from the private Redline-Vehicles (needs `gh auth login`) |
 | `REDLINE_VEHICLE_PACKS_DIR` | empty | Use a local folder of vehicle packs (`<slug>/`) instead of downloading them |
 | `REDLINE_DLSS` | `ON` | Download NVIDIA Streamline and offer DLSS on RTX cards (never committed: NVIDIA's licence) |
+| `REDLINE_LTO` | `OFF` (`ON` in `x64-ship`) | Link-time optimisation: the engine, the game and `main.cpp` optimised as one program |
+| `REDLINE_PGO` | `OFF` (`AUTO` in `x64-ship`) | Profile-guided optimisation: `GEN` builds with counters for `tools/pgo/train.ps1`, `USE` links with the profile, `AUTO` uses it when there is one |
+| `REDLINE_BUILD_CHECKS` | `ON` (`OFF` with LTO) | Build the headless checks in `tests/` and the bake tools |
+| `REDLINE_SHARE_ASSETS_FROM` | empty | Another build's `bin/assets` to link to instead of downloading a second copy (`x64-ship` shares `x64-release`'s) |
 
-Presets: `x64-release` (play), `x64-debug` (step through code), `unix-release` (Linux and macOS). `x64-release` builds RelWithDebInfo with full inlining (`/Ob2`) on MSVC.
+Presets: `x64-release` (play), `x64-ship` (the fastest game, see below), `x64-debug` (step through code), `unix-release` (Linux and macOS). `x64-release` builds RelWithDebInfo with full inlining (`/Ob2`) on MSVC.
+
+### The fastest build: x64 Ship
+
+`x64-ship` is `x64-release` with link-time optimisation (`/GL` + `/LTCG`) and, once trained,
+profile-guided optimisation. It builds in its own folder (`out\build\x64-ship`), skips the headless
+checks (with link-time optimisation each of them would redo the whole-program step) and shares
+`x64-release`'s downloaded assets through a folder link, so build `x64-release` once first.
+
+1. Visual Studio: pick **x64 Ship** in the configuration list and build. This is already link-time optimised.
+2. Train the profile once (about 10 minutes; the game opens three times, runs by itself and closes):
+   `powershell -ExecutionPolicy Bypass -File tools\pgo\train.ps1` from the repository folder.
+   It builds a copy with counters, plays a fly-through, a drive and a night in the rain, and links the game
+   again with what it measured (`out\build\x64-ship\pgo\RedlineSandbox.pgd`).
+3. From then on just build x64 Ship as usual: the profile keeps being used. Code changed since the training
+   is optimised without it, so train again after a big update.
+
+`tools\windows\18-benchmark-ship.bat` runs the same benchmark as `9-benchmark.bat` on this build, to
+compare the two; `set REDLINE_BUILD=x64-ship` before `run.bat` plays it.
 
 ## Linux
 

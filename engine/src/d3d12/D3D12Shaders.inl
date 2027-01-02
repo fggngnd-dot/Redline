@@ -11,7 +11,8 @@
 
 namespace redline::d3d12shaders {
 
-constexpr const char* kCommon = R"HLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kCommon = std::string(R"HLSL(
 #define PI 3.14159265
 
 struct TextureLayerParams
@@ -122,6 +123,8 @@ cbuffer DrawConstants : register(b1)
     float4 gMeshRot1;
     float4 gMeshRot2;
 };
+)HLSL") +
+R"HLSL(
 
 float3 meshRotate(float3 v)
 {
@@ -289,7 +292,8 @@ float3 indoorLight(float3 rel)
             break;
         }
     }
-    return light;
+)HLSL" +
+R"HLSL(    return light;
 }
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
@@ -545,7 +549,8 @@ float3 probeSatin(float3 R, float roughness)
     float3 T = normalize(cross(R, abs(R.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
     float3 B = cross(R, T);
     float w = roughness * roughness * 1.6, lod = clamp(roughness * 7.0, 2.0, 4.0);
-    return probeLookup(R, lod) * 0.28 + 0.18 * (probeLookup(normalize(R + T * w), lod) + probeLookup(normalize(R - T * w), lod) +
+)HLSL" +
+R"HLSL(    return probeLookup(R, lod) * 0.28 + 0.18 * (probeLookup(normalize(R + T * w), lod) + probeLookup(normalize(R - T * w), lod) +
                                                 probeLookup(normalize(R + B * w), lod) + probeLookup(normalize(R - B * w), lod));
 }
 
@@ -793,7 +798,8 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel, bool flat
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
         T *= stepT;
-        if (T < 0.02) break;
+)HLSL" +
+R"HLSL(        if (T < 0.02) break;
     }
     float3 c = sky * T + light;
     // Far-off clouds fade into the haze toward the horizon.
@@ -1040,7 +1046,8 @@ float3 paneDrops(float2 q, float amount, float running, float steep, float time,
         d.y *= lerp(1.0, 0.8, steep);
         float l = length(d);
         bool here = h <= amount * (k == 0 ? 0.8 : 0.6) && wiped < 0.5;
-        if (here && l < 1.0 && r.z < 0.99) {
+)HLSL" +
+R"HLSL(        if (here && l < 1.0 && r.z < 0.99) {
             r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
             r.z = 1.0;
         }
@@ -1170,7 +1177,8 @@ float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out flo
 
 // ---------------------------------------------------------------------------
 // Scene geometry: shadow maps and the main lit pass.
-constexpr const char* kScene = R"HLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kScene = std::string(R"HLSL(
 struct VSIn
 {
     float3 pos : POSITION;
@@ -1412,7 +1420,8 @@ LitVSOut LitVS(VSIn i)
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
         float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y) * (1.0 - 0.8 * smoothstep(0.65, 1.0, i.uv.y)); // (the last third tapers to a point) // |uv.x|: this strand's width (lashes finer)
         // Far off, scalp hairs are drawn finer still, so more of them stay: a few pixel-wide ones made hard dark chunks.
-        float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
+)HLSL") +
+R"HLSL(        float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
         float drawn = max(halfW, finest * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
@@ -1640,7 +1649,8 @@ float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
 
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
-// in skin, and red and green see a smoother normal (the bumps blur in them).
+)HLSL" +
+R"HLSL(// in skin, and red and green see a smoother normal (the bumps blur in them).
 // Fur (Material 27): see furCoverage in the OpenGL shaders (the same hairs).
 float furCoverage(float2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
 {
@@ -1848,7 +1858,8 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
     float3 h = ro + rd * t;
 
     // Which surface was hit.
-    float3 wallTint = lerp(float3(0.75, 0.72, 0.66), float3(0.62, 0.66, 0.70), frac(seed * 3.7));
+)HLSL" +
+R"HLSL(    float3 wallTint = lerp(float3(0.75, 0.72, 0.66), float3(0.62, 0.66, 0.70), frac(seed * 3.7));
     wallTint = lerp(wallTint, float3(0.72, 0.60, 0.50), step(0.75, frac(seed * 11.3)));
     float3 c;
     float shade;
@@ -2084,7 +2095,8 @@ float gridPower(float2 p)
     float power = 1.0;
     [loop] for (uint k = 0; k < 8; ++k) {
         float l = gBlackoutLevel[k >> 2][k & 3];
-        if (l <= 0.0) continue;
+)HLSL" +
+R"HLSL(        if (l <= 0.0) continue;
         float2 d = max(gBlackout[k].xy - p, p - gBlackout[k].zw);
         float inside = 1.0 - smoothstep(-4.0, 4.0, max(d.x, d.y));
         power = min(power, 1.0 - l * inside);
@@ -2306,7 +2318,8 @@ LitOut LitPS(LitVSOut i)
         N = normalize(Nt);
         if (abs(i.uv.x - 3.0) > 0.5 && abs(i.uv.x - 6.0) > 0.5) {
             // Fine creases where the hide has been sat in and bent: thin ridged lines a few centimetres long running
-            // every which way, in the bump and a shade darker in their folds; gone past a couple of metres.
+)HLSL" +
+R"HLSL(            // every which way, in the bump and a shade darker in their folds; gone past a couple of metres.
             float cf = 1.0 - smoothstep(1.2, 2.8, length(i.rel));
             // (no direction to them: stretched noise read as brushed streaks, round 10)
             float r1_ = 1.0 - abs(2.0 * valueNoise3(i.local * 70.0) - 1.0);
@@ -2503,7 +2516,8 @@ LitOut LitPS(LitVSOut i)
             texAO = 1.0;
         }
         if (i.mat == MAT_DECAL) {
-            // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
+)HLSL" +
+R"HLSL(            // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
             // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
             show *= 1.0 - saturate(floor(i.uv.x) / 16.0);
@@ -2688,7 +2702,8 @@ LitOut LitPS(LitVSOut i)
         float fade = 1.0 / (1.0 + dist * 0.006);
         float2 q = P.xz;
         float2 g = waveGrad(q * 0.045 + float2(gTime * 0.021, gTime * 0.013)) * 0.9
-                 + waveGrad(q * 0.16 + float2(-gTime * 0.05, gTime * 0.034)) * 0.45
+)HLSL" +
+R"HLSL(                 + waveGrad(q * 0.16 + float2(-gTime * 0.05, gTime * 0.034)) * 0.45
                  + waveGrad(q * 0.55 + float2(gTime * 0.09, -gTime * 0.07)) * 0.25 * fade;
         float3 ripple = float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
         // The wind's waves underneath (look step 13), the ripples riding on them.
@@ -2870,7 +2885,8 @@ LitOut LitPS(LitVSOut i)
             float moss = smoothstep(0.45, 0.8, valueNoise(P.xz * 0.23) * 0.7 + valueNoise(P.xz * 1.7) * 0.3);
             float3 litter = lerp(float3(0.12, 0.085, 0.052), float3(0.06, 0.08, 0.035), moss) * clamp(gLum / 0.2, 0.55, 1.5);
             litter *= 0.85 + 0.3 * valueNoise(P.xz * 0.6);
-            // From far off the floor between the (thinned) distant trees would
+)HLSL" +
+R"HLSL(            // From far off the floor between the (thinned) distant trees would
             // read as bare earth: there it takes the canopy's shaded green.
             litter = lerp(litter, float3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - gCameraPos)));
             gA = lerp(gA, litter, fw);
@@ -3056,7 +3072,8 @@ LitOut LitPS(LitVSOut i)
         }
     } else if (leaves) {
         roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
-        if (grassDraw && gSeason.x < 0.999) {
+)HLSL" +
+R"HLSL(        if (grassDraw && gSeason.x < 0.999) {
             // Dormant meadow grass (winter S7): the blades bleach to straw.
             float l = luminance(albedo);
             albedo = lerp(float3(0.58, 0.48, 0.30) * l * 1.7, albedo, smoothstep(0.0, 1.0, gSeason.x));
@@ -3267,7 +3284,8 @@ LitOut LitPS(LitVSOut i)
             float bubble = smoothstep(0.58, 0.66, r) - rust;
             float run = smoothstep(0.62, 0.85, valueNoise(float2((Lp.x + Lp.z) * 60.0, Lp.y * 2.0))) * smoothstep(0.45, 0.6, r) * (1.0 - rust);
             albedo *= 1.0 - bubble * 0.25;
-            albedo = lerp(albedo, float3(0.3, 0.13, 0.055), run * 0.5);
+)HLSL" +
+R"HLSL(            albedo = lerp(albedo, float3(0.3, 0.13, 0.055), run * 0.5);
             albedo = lerp(albedo, lerp(float3(0.2, 0.085, 0.035), float3(0.075, 0.035, 0.02), smoothstep(0.3, 0.8, rn + hash13(floor(Lp * 180.0)) * 0.25)), rust);
             roughness = lerp(roughness, 0.92, max(rust, run * 0.5));
             metal *= 1.0 - rust;
@@ -3458,7 +3476,8 @@ LitOut LitPS(LitVSOut i)
     }
     // Seasons S11: fallen leaves. Each 15 cm cell may hold a leaf (a rotated
     // oval with a midrib), two layers deep where it's thick; maple gold,
-    // orange and red, oak and linden brown, fading to brown and matting flat
+)HLSL" +
+R"HLSL(    // orange and red, oak and linden brown, fading to brown and matting flat
     // as they age and get rained on. Most on lawns and in the woods, drifted
     // along pavements, thinner on roads (traffic and sweepers clear them).
     // (lawns are judged by their flat geometry: the grass photo's bumps tilt N)
@@ -3630,7 +3649,8 @@ LitOut LitPS(LitVSOut i)
     bool person = ownWet || i.noSnow > 0.5;
     if (person && !ownWet) wet *= 0.4;
     // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
-    // baked map says (no plastic sheen on a tee or a trainer).
+)HLSL" +
+R"HLSL(    // baked map says (no plastic sheen on a tee or a trainer).
     // Woven cloth (cotton, denim, wool) is rough through and through, 0.75-0.9; only what the map
     // bakes really smooth (leather, vinyl, a nylon shell) keeps a soft sheen. At 0.58 for everything a
     // tee or a pair of jeans shone like spandex: the oily, slick look on the crowd.
@@ -3832,7 +3852,8 @@ LitOut LitPS(LitVSOut i)
         float3 H = normalize(L + V);
         float NdotH = saturate(dot(N, H));
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
-        float3 radiance = gSunColor * gSunIntensity * PI;
+)HLSL" +
+R"HLSL(        float3 radiance = gSunColor * gSunIntensity * PI;
         float3 diffuse = diffuseColor / PI * (1.0 - F);
         if (skinLit) {
             // Subsurface scattering: light enters the skin and comes out a
@@ -3998,7 +4019,8 @@ LitOut LitPS(LitVSOut i)
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a
     // grazing angle, and a rough surface never becomes a full mirror. envSpec
-    // already is that for smooth surfaces, so mirror only lifts rougher ones
+)HLSL" +
+R"HLSL(    // already is that for smooth surfaces, so mirror only lifts rougher ones
     // up to it (adding both, plus a flat 12% floor, made windows glare).
     // gReflections = the reflection strength setting (0 = screen-space ones off).
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
@@ -4160,7 +4182,8 @@ LitOut LitPS(LitVSOut i)
             float n3 = aa2 > 0.0 ? valueNoise3(wq * 4.4 - 1.9) : 0.5;
             float n4 = aa3 > 0.0 ? valueNoise3(wq * 9.3 + 5.3) : 0.5;
             float lump = n1 * 0.46 + lerp(0.5, n2, aa1) * 0.28 + lerp(0.5, n3, aa2) * 0.16 + lerp(0.5, n4, aa3) * 0.10;
-            // Lit tops: the two coarse octaves a little way down the field against the same here (the fine
+)HLSL" +
+R"HLSL(            // Lit tops: the two coarse octaves a little way down the field against the same here (the fine
             // ones only add speckle to the light).
             float3 wu = wq + float3(0.6, -0.8, 0.0) * 0.18;
             float coarse = n1 * 0.46 + lerp(0.5, n2, aa1) * 0.28;
@@ -4297,7 +4320,8 @@ LitOut LitPS(LitVSOut i)
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
             // (Finer and faster, the frames' temporal blending smeared the eddies into hard vertical streaks.)
-            float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
+)HLSL" +
+R"HLSL(            float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
@@ -4440,7 +4464,8 @@ LitOut LitPS(LitVSOut i)
 
 // ---------------------------------------------------------------------------
 // Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
-constexpr const char* kPost = R"HLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kPost = std::string(R"HLSL(
 // Bounce light (look step 8, screen-space GI; see the OpenGL resolve
 // pass): rays over the hemisphere march the screen and pick up the lit
 // colour of what they hit; the ambient target (t7 = albedo x sky light)
@@ -4699,7 +4724,8 @@ float4 CompositeScene(FullscreenOut i)
             float sceneDepth = tSrc1.SampleLevel(sPoint, uv, 0).r;
             float sceneDist = sceneDepth > 0.0 ? gNearPlane / sceneDepth : 1e9;
             float behind = clip.w - sceneDist;
-            if (behind > 0.0 && behind < (t - prevT) * 1.5 + slack) {
+)HLSL") +
+R"HLSL(            if (behind > 0.0 && behind < (t - prevT) * 1.5 + slack) {
                 // Close in on the exact hit point.
                 float lo = prevT, hi = t;
                 [unroll] for (int b = 0; b < 5; ++b) {
@@ -4945,7 +4971,8 @@ float4 DofPS(FullscreenOut i) : SV_Target
 // Motion blur: taps along this pixel's motion (centred on it), each weighted
 // by whether its own motion reaches back over this pixel or this pixel's
 // motion covers it (a cheap form of McGuire et al. 2012), with nearer
-// surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
+)HLSL" +
+R"HLSL(// surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
 // zero on the sky, which follows the camera's turn instead).
 // (By UV, not pixel: after DLSS this runs at the window's size, depth and
 // motion stay at the render size.)
@@ -5205,7 +5232,8 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
                 float s = 1.0 - fxD.x * 0.045 * k / 5.0;
                 float2 u2 = 0.5 + dir * s;
                 float2 ca = dir * fxD.x * 0.018;
-                sum += float3(sceneAt(u2 - ca).r, sceneAt(u2).g, sceneAt(u2 + ca).b);
+)HLSL" +
+R"HLSL(                sum += float3(sceneAt(u2 - ca).r, sceneAt(u2).g, sceneAt(u2 + ca).b);
             }
             c = lerp(c, sum / 6.0, min(fxD.x * 2.0, 1.0));
         }
@@ -5454,7 +5482,8 @@ float4 TaaPS(FullscreenOut i) : SV_Target
         }
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
-    // Hair finer than a pixel: a 3x3 patch can land on nothing but hair, and the limit below would then pull the
+)HLSL" +
+R"HLSL(    // Hair finer than a pixel: a 3x3 patch can land on nothing but hair, and the limit below would then pull the
     // remembered skin down to black, leaving dark clumps. A ring further out says what is really round here.
     float2 moved = tSrc3.Load(nearest).rg;
     float mouth = tSrc3.Load(px).b; // a mouth that talks shows teeth, then none: what it was is no guide to what it is
@@ -5908,6 +5937,75 @@ void HizDownCS(uint3 id : SV_DispatchThreadID)
     float d = min(min(gHiz[s + a.y * src.x + a.x], gHiz[s + a.y * src.x + b.x]),
                   min(gHiz[s + b.y * src.x + a.x], gHiz[s + b.y * src.x + b.x]));
     gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+// Variable rate shading (engine list item 6): the shading rate of every tile of the screen for
+// this frame's solid world, from LAST frame's picture (t0 = the HDR composite, t2 = motion; both
+// still hold last frame when this runs, before the scene pass clears them). One thread writes one
+// uint = 4 tiles of a row of the rate image's rows (bound at u0 for this pass), D3D12_SHADING_RATE
+// values: 0 = 1x1, 0x1 = 1x2, 0x4 = 2x1, 0x5 = 2x2.
+//   Contrast: luminance is squeezed by the tile's own average (L / (L + mean), then a square
+//   root, near how the eye takes brightness), so a dim night street and a bright noon wall are
+//   judged alike; where neighbours across (down) never differ by more than the threshold, the
+//   tile is shaded half as finely across (down).
+//   Motion: where the picture moved far since last frame, temporal AA / DLSS and motion blur
+//   smear the detail anyway: 2x2.
+//   Eyes and mouths (motion.z) stay 1x1 always.
+// gC[0] = (tiles across, tiles down, tile size in pixels, row pitch in bytes)
+// gC[1] = (contrast threshold, motion for 2x2 in pixels (both asfloat), render width, height)
+float vrsLum(uint2 p)
+{
+    return max(dot(tSrc0.Load(int3(p, 0)).rgb, float3(0.2126, 0.7152, 0.0722)), 0.0);
+}
+
+uint vrsTileRate(uint2 tile)
+{
+    uint T = gC[0].z;
+    uint2 last = uint2(gC[1].z, gC[1].w) - 1u;
+    uint2 o = tile * T;
+    float threshold = asfloat(gC[1].x), fastPx = asfloat(gC[1].y);
+    float mean = 0.0, moved = 0.0;
+    uint n = 0;
+    for (uint y = 0; y < T; y += 2u)
+        for (uint x = 0; x < T; x += 2u) {
+            uint2 p = min(o + uint2(x, y), last);
+            mean += vrsLum(p);
+            float4 m = tSrc2.Load(int3(p, 0));
+            if (m.z > 0.5)
+                return 0u; // an eye or a mouth
+            moved = max(moved, length(m.xy * gScreenSize));
+            ++n;
+        }
+    if (moved >= fastPx)
+        return 0x5u;
+    mean = mean / float(n) + 1e-4;
+    float across = 0.0, down = 0.0;
+    for (uint y2 = 0; y2 < T; y2 += 2u)
+        for (uint x2 = 0; x2 < T; x2 += 2u) {
+            uint2 p = min(o + uint2(x2, y2), last);
+            float c = sqrt(vrsLum(p) / (vrsLum(p) + mean));
+            uint2 r = min(p + uint2(1, 0), last), d = min(p + uint2(0, 1), last);
+            across = max(across, abs(c - sqrt(vrsLum(r) / (vrsLum(r) + mean))));
+            down = max(down, abs(c - sqrt(vrsLum(d) / (vrsLum(d) + mean))));
+        }
+    bool halfAcross = across < threshold, halfDown = down < threshold;
+    return halfAcross && halfDown ? 0x5u : halfAcross ? 0x4u : halfDown ? 0x1u : 0u;
+}
+
+[numthreads(64, 1, 1)]
+void VrsRateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint quads = (gC[0].x + 3u) / 4u;
+    if (id.x >= quads * gC[0].y)
+        return;
+    uint qy = id.x / quads, qx = id.x % quads;
+    uint word = 0u;
+    for (uint k = 0u; k < 4u; ++k) {
+        uint tx = qx * 4u + k;
+        if (tx < gC[0].x)
+            word |= vrsTileRate(uint2(tx, qy)) << (8u * k);
+    }
+    gArgs.Store(qy * gC[0].w + qx * 4u, word);
 }
 
 // gC[0].x = how many counters
