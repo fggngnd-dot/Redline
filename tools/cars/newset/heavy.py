@@ -450,7 +450,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
 
     # The full model, piece by piece.
     near = collect(full, groups)
-    stretches = tarp_and_load(r, near, pieces)
+    stretches = tarp_and_load(r, near, pieces) + r.get("_stretches", [])  # (+ a converter's own: a ram's rod)
     meshes = []
     for piece, (solid, glass) in sorted(near.items()):
         if piece.startswith(("wheel_", "knuckle_")) and piece not in lift_wheels:

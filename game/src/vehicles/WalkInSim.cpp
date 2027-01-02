@@ -349,8 +349,11 @@ bool Simulation::walkInGetInOrOut()
         const glm::vec3 over = s.at + glm::vec3(0.0f, 0.25f, 0.0f);
         // (A bed up a step from the main floor, a fifth wheel's over its pin box: else onto the floor up there.)
         const glm::vec3 upThere(s.at.x, s.at.y - 1.0f, s.at.z);
+        // (No room in front, the footwell full of pedals and column, as in a fortress's cab: up beside it, inboard.)
+        const glm::vec3 inboard = floor + glm::vec3(-std::copysign(0.6f, s.at.x), 0.0f, 0.0f);
         if (walkInStand(*car, to, cab ? kPi : s.yaw, bed ? &over : nullptr) ||
-            (bed && upThere.y > plan.floor + 0.3f && walkInStand(*car, upThere, s.yaw, &over))) {
+            (bed && upThere.y > plan.floor + 0.3f && walkInStand(*car, upThere, s.yaw, &over)) ||
+            (!bed && !cab && std::abs(s.at.x) > 0.3f && walkInStand(*car, inboard, s.yaw, nullptr))) {
             m_walkCar = 0;
             m_walkSpot = -1;
         } else {

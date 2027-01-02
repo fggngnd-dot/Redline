@@ -52,18 +52,23 @@ def srgb(c):
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
 
 
+# Military vehicles (military.py sets it while it converts): their paint is flat, no clear coat (uv.x 3; a fixed
+# colour -3). Under a car's deep clear coat every plate of an armoured hull mirrored the street at its own angle.
+FLAT_PAINT = [False]
+
+
 def look(mat):
     """(engine material, sRGB colour, uv.x) for one of the files' materials."""
-    name = mat["name"]
+    name = re.sub(r"\.\d{3}$", "", mat["name"])  # (Blender's copy suffix: a LOD file's "paint.001" is still paint)
     col = srgb(mat["color"][:3])
     emit = max(mat["emit"] or [0, 0, 0]) > 0.01
     metal_ = mat["metal"] if mat["metal"] is not None else 0.0
     flake = float(np.clip(metal_ / 0.75, 0.0, 1.0))  # the files' metallic paints are 0.5-0.75: full flake
     if name == "paint":
-        return PAINT, (1.0, 1.0, 1.0), flake
+        return PAINT, (1.0, 1.0, 1.0), 3.0 if FLAT_PAINT[0] else flake
     if name.startswith("paint_fixed_"):
         # A second colour under the clear coat that the car's paint doesn't change (uv.x -1 - flake: not tinted).
-        return PAINT, tuple(col), -1.0 - flake
+        return PAINT, tuple(col), -3.0 if FLAT_PAINT[0] else -1.0 - flake
     if name in RUNNING:
         return LAMP, tuple(np.maximum(col, 0.05)), 5.0
     if name == "lamp_marker":

@@ -267,13 +267,20 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Bobr's wave board (job controls `hatches`, `aim`, `firing`, `crane`, `swimming`: a crew or mission sets each).
   Suspension arms swing with their wheels, beam axles roll with theirs, and a second steered axle's wheels turn on
   their own knuckles. Front wheels on geared hubs steer about their kingpin (`kingpin` in the `.parts`), not their
-  own centre, as the model's tie rods and arms expect.
+  own centre, as the model's tie rods and arms expect. Hydraulic rams come in pairs that aim at each other's pins
+  (`aim:<partner>`), so the rod stays in its barrel however far the launcher, cab or crane goes (and stretches when it
+  is too short); tie rods and drag links slide with the steering, drop arms swing with it, and the Ironback's hook
+  hangs plumb (`level`). Their paint is flat army paint, no car clear coat (`Paint` uv.x 3, or -3 for a fixed colour:
+  `convert.FLAT_PAINT`, set while `military.py` converts).
 - **Military, tracked** (catalogue numbers 273-279, in `addMilitarySet`): the Corvane Redoubt Mk I (1944), Rhenwald
   Keiler (1943), Severnik Rosomakha (1943) and Corvane Redoubt VI (2008) tanks, the Ardent Drover tracked carrier
   (1962) and the Ardent Sabreur infantry fighting vehicle (1988). Last comes the Corvane Bastille (1958, 279), a 480-tonne rolling fortress on three
   track units a side with a crew of 20, held to 12 km/h (`tools/cars/newset/bastille_prep.py` finds each unit's loop
   from its track and readies it as `tracked_prep.py` does; its units' own king-pin steering stays still, so it turns by
-  skid steering, slowly: `pivotDegreesPerSecond` 8).
+  skid steering, slowly: `pivotDegreesPerSecond` 8). Its light copy (what the game draws past ~9 m from the hull) is its
+  own full model's hull and turret, not thinned a second time (`bastille_prep.py --lod1`, 450k): the handover's
+  150k copy broke into shards and gaps over 20 m of flat plates, and a second thinning took the tops off thin strips
+  such as the stern step's grating, the floor walked to its door.
   `tools/cars/newset/tracked_prep.py` renames the first and last road wheels of each side `wheel_F`/`wheel_R` (the
   four physics wheels) and the rest `roadwheel_N`, splits each track into its shoes and writes the loop they run
   round; `military.py` converts it as for the wheeled ones (`tracked 1` and `track_length` in the `.parts`).
