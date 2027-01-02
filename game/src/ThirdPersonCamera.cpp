@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace sandbox {
@@ -52,33 +53,41 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     m_target.z += (focus.z - m_target.z) * side;
     m_target.y += (focus.y - m_target.y) * up;
 
+    static const bool oldTight = std::getenv("REDLINE_OLD_TIGHT_CAMERA") != nullptr;
+    // Where the sweeps start: the focus, kept on the open side of any wall between it and his pelvis.
+    glm::vec3 from = m_target;
+    if (hasAnchor && !oldTight) {
+        const float clear = physics.sphereCast(anchor, m_target, 0.12f);
+        if (clear < 1.0f)
+            from = anchor + (m_target - anchor) * std::max(clear - 0.02f, 0.0f);
+    }
     const glm::vec3 f = forward();
     const glm::vec3 right = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
     // (In a cabin, further over the shoulder: he stands to one side of the view, not in front of the aisle.)
     const float shoulderBase = closeIn > 0.0f ? std::max(shoulder, 0.62f) : shoulder;
     const float shoulderNow = shoulderBase + (0.62f - shoulderBase) * zoom;
-    const glm::vec3 pivot = m_target + right * shoulderNow;
+    const glm::vec3 pivot = from + right * shoulderNow;
     // Pull in if a wall is in the way; ease back out when it's clear.
     const float back = closeIn > 0.0f ? std::min(distance, closeIn) : distance;
     const float wanted = back + (std::min(back, 1.55f) - back) * zoom;
-    float fraction = physics.sphereCast(m_target, pivot - f * wanted, 0.22f);
+    float fraction = physics.sphereCast(from, pivot - f * wanted, 0.22f);
     // Cars and wrecks too (a heap of crashed cars is not static), unless the
     // sweep starts inside one (Teo leaning on a car): then it would pin the
     // camera to his head.
-    const float solid = physics.sphereCast(m_target, pivot - f * wanted, 0.22f, false);
+    const float solid = physics.sphereCast(from, pivot - f * wanted, 0.22f, false);
     if (solid > 0.02f)
         fraction = std::min(fraction, solid);
     if (dressing)
-        fraction = std::min(fraction, dressing(m_target, pivot - f * wanted, 0.22f));
+        fraction = std::min(fraction, dressing(from, pivot - f * wanted, 0.22f));
     if (walls) {
         // A bundle of rays (a ray alone slips past a seat back the camera's sphere wouldn't), the sphere's
         // radius kept off what they meet.
         const glm::vec3 end = pivot - f * wanted;
         const glm::vec3 upV = glm::normalize(glm::cross(right, f));
-        const float span = glm::length(end - m_target);
-        float w = walls(m_target, end);
+        const float span = glm::length(end - from);
+        float w = walls(from, end);
         for (const glm::vec3& o : {right, -right, upV, -upV})
-            w = std::min(w, walls(m_target, end + o * 0.22f));
+            w = std::min(w, walls(from, end + o * 0.22f));
         if (span > 0.01f)
             fraction = std::min(fraction, std::max(w - 0.25f / span, 0.0f));
     }
@@ -91,7 +100,7 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     // (In a cabin the whole way over his shoulder even when pulled in, so he stands beside the aisle, not in it:
     // the walls were tested out to that side.)
     const float pull = closeIn > 0.0f && walls ? 1.0f : std::clamp(m_currentDistance / std::max(wanted, 0.01f), 0.0f, 1.0f);
-    m_position = m_target + right * shoulderNow * pull - f * m_currentDistance;
+    m_position = from + right * shoulderNow * pull - f * m_currentDistance;
     // In a cabin too tight to stand back in (a double-decker's top deck, a van's aisle): his own eyes, so he never
     // fills the view. Back out over his shoulder as soon as there's room.
     {
@@ -112,6 +121,20 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
             const glm::vec3 eye = m_target + glm::vec3(0.0f, 0.14f, 0.0f) + f * 0.24f;
             m_position = glm::mix(m_position, eye, m_firstPerson);
         }
+    }
+    // On foot with no room behind him (thrown into a stairwell, backed against a wall): not inside his head and
+    // shoulders (the camera can't come nearer than 30 cm to the focus, and there it's in him) but at his eyes.
+    {
+        const bool tight = closeIn <= 0.0f && hasOwnEye && !oldTight && target < (m_tight > 0.5f ? 1.0f : 0.7f);
+        m_tight += (float(tight) - m_tight) * (1.0f - std::exp(-12.0f * dt));
+        if (!hasOwnEye || closeIn > 0.0f || oldTight)
+            m_tight = 0.0f;
+        else if (tight && m_tight > 0.98f)
+            m_tight = 1.0f;
+        else if (!tight && m_tight < 0.01f)
+            m_tight = 0.0f;
+        if (m_tight > 0.0f)
+            m_position = glm::mix(m_position, ownEye, m_tight);
     }
     // Through the scope: the view from just past the muzzle along the line
     // of sight (so neither the rifle nor the shooter's head is in the way).
@@ -135,7 +158,7 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
 float ThirdPersonCamera::currentNear() const
 {
     // (His chest and arms come within a hand's width of the eye when he looks down.)
-    return glm::mix(nearPlane, std::min(nearPlane, 0.05f), std::clamp(firstPerson, 0.0f, 1.0f));
+    return glm::mix(nearPlane, std::min(nearPlane, 0.05f), std::clamp(std::max(firstPerson, m_tight), 0.0f, 1.0f));
 }
 
 glm::mat4 ThirdPersonCamera::view() const

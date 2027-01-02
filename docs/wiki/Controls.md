@@ -84,6 +84,11 @@ go back behind him. **Settings → Gameplay → Camera** has the same choice (*C
   on a tiller boat he turns at the waist to hold the tiller's twist grip.
 - Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces),
   in a seat too.
+- Behind him, where there's no room to stand the camera back (a stairwell, a wall right behind him, thrown into a
+  corner by a blast) it goes to his eyes for a moment, with his head left out as in first person, instead of
+  ending up inside his head and shoulders; it backs out behind him again once there's a metre of room. The walls
+  are looked for from his pelvis out, so a body thrown against a wall or under a stair doesn't put the camera on
+  the far side of it. `--camera-look YAW PITCH` holds the camera behind him at that look (pictures).
 
 ## Fly camera
 

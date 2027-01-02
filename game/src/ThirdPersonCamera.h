@@ -44,6 +44,17 @@ public:
     // this view, so nothing of it needs leaving behind. `firstPersonFov`: its own field of view.
     float firstPerson = 0.0f;
     float firstPersonFov = 72.0f;
+    // On foot (and knocked flying): a point deep in his body that is always out in the open (his pelvis). The
+    // walls are swept for from the focus, and the focus (a ragdoll's pelvis + 40 cm, straight up) can end up in a
+    // stair's underside or the wall he was thrown against: it's kept on this side of them, as seen from here.
+    bool hasAnchor = false;
+    glm::vec3 anchor{0.0f};
+    // On foot: his eyes. Where there's no room to stand back (a stairwell, a wall right behind him), the camera
+    // would sit inside his head and shoulders: it goes to his eyes instead (tightView() > 0.5: draw him headless,
+    // as in first person), and back out behind him once there's room.
+    bool hasOwnEye = false;
+    glm::vec3 ownEye{0.0f};
+    float tightView() const { return m_tight; }
 
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,
@@ -69,6 +80,7 @@ private:
     glm::vec3 m_position{0.0f};
     float m_currentDistance = 3.3f;
     float m_fov = 62.0f;
+    float m_tight = 0.0f;       // 0..1: on foot with no room behind him, the view from his eyes (eased)
     float m_firstPerson = 0.0f; // 0..1: in a cabin with no room behind him, the view from his eyes (eased)
     bool m_hasTarget = false;
 };
