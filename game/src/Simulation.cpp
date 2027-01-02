@@ -945,8 +945,8 @@ void Simulation::saveBoats(std::ostream& f) const
     const uint32_t deck = m_deckBoatId;
     for (const auto& bp : m_boats->boats()) {
         const water::Boat& b = *bp;
-        if (!b.owned || b.sunk)
-            continue;
+        if (!b.owned || b.sunk || b.carrier)
+            continue; // (on a trailer: saved with the trailers below)
         const glm::vec3 fwd = b.current.rotation * glm::vec3(0, 0, 1);
         const float yaw = std::atan2(fwd.x, fwd.z);
         const char* lie = b.moored ? "tied" : (b.anchored || b.anchor.state != water::BoatAnchor::State::Stowed) ? "anchor" : "adrift";
@@ -960,6 +960,27 @@ void Simulation::saveBoats(std::ostream& f) const
             f << " home " << b.home.x << " " << b.home.y << " " << b.home.z << " " << b.homeYaw;
         if (&b == m_playerBoat || b.id == deck)
             f << " aboard";
+        f << "\n";
+    }
+    // Hauled out (water/BoatSeasons.h): on a trailer where it stands (a winter yard, or wherever he towed it), or
+    // laid up away at its slip's position.
+    for (const StoredBoat& st : m_stored) {
+        if (st.model < 0 || !st.uid)
+            continue;
+        glm::vec3 at = st.at;
+        float yaw = st.yaw;
+        float flood = st.flood;
+        if (const Car* car = st.trailer ? const_cast<CarSystem&>(*m_cars).byId(st.trailer) : nullptr) {
+            at = car->current.position;
+            const glm::vec3 fwd = car->current.rotation * glm::vec3(0, 0, 1);
+            yaw = std::atan2(fwd.x, fwd.z);
+        }
+        if (st.boat)
+            flood = m_boats->floodShare(*st.boat);
+        f << "owned " << st.uid << " " << water::boatModelKey(st.model) << " " << flood << " 1 world " << at.x << " " << at.y << " " << at.z
+          << " " << yaw << " " << (st.yard < 0 && st.spot < 0 && st.haveHome && glm::length(at - st.home) < 0.5f ? "laidup" : "yard");
+        if (st.haveHome)
+            f << " home " << st.home.x << " " << st.home.y << " " << st.home.z << " " << st.homeYaw;
         f << "\n";
     }
 }
@@ -1003,6 +1024,15 @@ void Simulation::clearOwnedBoats()
 {
     m_pendingBoats.clear();
     m_nextBoatUid = 1;
+    // His hauled-out boats go; their slips are the season's again (the season puts their boats back in).
+    for (size_t i = 0; i < m_stored.size(); ++i)
+        if (m_stored[i].model >= 0 && m_stored[i].uid) {
+            if (m_playerBoat && m_playerBoat == m_stored[i].boat)
+                m_playerBoat = nullptr;
+            releaseStored(int(i));
+        }
+    for (Berth& berth : m_berths)
+        berth.ownedBy = 0;
     // Off the boat first, if he's on one of them.
     const water::Boat* deck = m_boats->byId(m_deckBoatId);
     if ((m_playerBoat && m_playerBoat->owned) || (deck && deck->owned) || m_climbBoatId != 0)
@@ -1032,13 +1062,65 @@ void Simulation::clearOwnedBoats()
         if (b == m_playerBoat)
             m_playerBoat = nullptr;
         m_boats->remove(b);
+        for (Berth& berth : m_berths)
+            if (berth.boat == b)
+                berth.boat = nullptr;
     }
+    // The slips' boats that came back to them are the berths' own again.
+    for (Berth& berth : m_berths)
+        if (!berth.boat)
+            for (water::Boat* b : berth.group == 1 ? m_harbour : m_marina)
+                if (!b->owned && b->model == berth.model && glm::length(b->home - berth.at) < 3.0f) {
+                    berth.boat = b;
+                    break;
+                }
+    m_seasonSettle = std::max(m_seasonSettle, 3.0f);
 }
 
 void Simulation::finishBoatLoad()
 {
     water::Boat* aboard = nullptr;
     for (const PendingBoat& p : m_pendingBoats) {
+        if (p.lie == "yard" || p.lie == "laidup") {
+            // Out of the water on its trailer (or laid up away): his, so its slip's own boat isn't there either.
+            if (p.haveHome)
+                for (Berth& berth : m_berths)
+                    if (berth.model == p.model && glm::length(berth.at - p.home) < 3.0f && !berth.ownedBy) {
+                        berth.ownedBy = p.uid;
+                        if (water::Boat* nb = berth.boat) {
+                            m_marina.erase(std::remove(m_marina.begin(), m_marina.end(), nb), m_marina.end());
+                            m_harbour.erase(std::remove(m_harbour.begin(), m_harbour.end(), nb), m_harbour.end());
+                            m_boats->remove(nb);
+                            berth.boat = nullptr;
+                        }
+                        if (berth.stored >= 0)
+                            releaseStored(berth.stored);
+                        break;
+                    }
+            int yard = -1, spot = -1;
+            if (p.lie == "yard")
+                for (size_t y = 0; y < m_yards.size() && yard < 0; ++y)
+                    for (size_t k = 0; k < m_yards[y].spots.size(); ++k)
+                        if (m_yards[y].spots[k].taken < 0 && glm::length(glm::vec2(m_yards[y].spots[k].at.x - p.at.x, m_yards[y].spots[k].at.z - p.at.z)) < 3.0f) {
+                            yard = int(y);
+                            spot = int(k);
+                            break;
+                        }
+            const int i = storeBoat(p.model, -1, yard, spot);
+            StoredBoat& st = m_stored[size_t(i)];
+            st.uid = p.uid;
+            st.flood = p.flood;
+            st.home = p.home;
+            st.homeYaw = p.homeYaw;
+            st.haveHome = p.haveHome;
+            if (yard < 0) {
+                st.at = p.at;
+                st.yaw = p.yaw;
+                if (p.lie == "yard")
+                    st.spot = -2; // on its trailer out of any yard (towed off by him): still stands in the world
+            }
+            continue;
+        }
         water::Boat* b = nullptr;
         if (p.haveHome)
             // One of the marina's: it's that boat, moved from its slip.
@@ -1078,6 +1160,30 @@ void Simulation::placeMarina()
     m_marina.clear();
     m_harbour.clear();
     m_boatTraffic.clear();
+    // The berths and yards are laid again; the boats in them were cleared with the last world (its trailers go
+    // now). Teo's boats that were hauled out are kept, laid up until their slips are found again.
+    m_berths.clear();
+    m_yards.clear();
+    {
+        std::vector<StoredBoat> kept;
+        for (StoredBoat& st : m_stored) {
+            if (Car* car = st.trailer ? m_cars->byId(st.trailer) : nullptr)
+                m_cars->remove(car);
+            if (st.model < 0 || !st.uid)
+                continue;
+            st.trailer = 0;
+            st.boat = nullptr;
+            st.berth = st.yard = st.spot = -1;
+            if (st.haveHome) {
+                st.at = st.home;
+                st.yaw = st.homeYaw;
+            }
+            kept.push_back(st);
+        }
+        m_stored = std::move(kept);
+    }
+    m_seasonDay = -1000.0f;
+    m_seasonSettle = 10.0f;
     const LandmarkPlacement* pier = nullptr;
     for (const LandmarkPlacement& l : m_world->landmarks())
         if (l.id == LandmarkId::NavelPier)
@@ -1114,7 +1220,7 @@ void Simulation::placeMarina()
                 continue;
             }
             const glm::vec3 at(x + half, kWaterLevel - draft, z);
-            m_marina.push_back(m_boats->spawnMoored(model, at, glm::half_pi<float>()));
+            layBerth(model, at, glm::half_pi<float>(), 0, m_marina);
             x += d.hull.length + 4.0f;
             ++next;
         }
@@ -1149,7 +1255,7 @@ void Simulation::placeMarina()
                                                                        glm::vec2(fore.y, -fore.x) * (w * water::overallBeam(d.hull))) < need;
                     if (!deep)
                         continue;
-                    m_marina.push_back(m_boats->spawnMoored(int(model), {at.x, kWaterLevel - draft, at.y}, std::atan2(fore.x, fore.y)));
+                    layBerth(int(model), {at.x, kWaterLevel - draft, at.y}, std::atan2(fore.x, fore.y), 2, m_marina);
                     redline::log::info(std::string("Tied up the ") + d.name + " by " + placeName + " at " + std::to_string(int(at.x)) + ", " +
                                        std::to_string(int(at.y)));
                     return;
@@ -1162,6 +1268,8 @@ void Simulation::placeMarina()
     tieUpNear("Pike's Landing Fuel Dock", BoatModel::RiverCat31, 3000.0f);
     tieUpNear("Elm Street Beach", BoatModel::SkirlH6, 3000.0f);
     tieUpNear("Deep Lake Divers Dock", BoatModel::Nautilid3, 3000.0f);
+    // Where the trailerable ones spend the winter (water/BoatSeasons.h).
+    findBoatYards();
     if (!m_marina.empty())
         redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
                            std::to_string(int(m_marina.front()->current.position.x)) + ".." +
@@ -1238,7 +1346,7 @@ void Simulation::placeHarbours()
                 if (!deep)
                     continue; // too shallow here for the keel: the next berth along
                 const glm::vec3 at(c.x, kWaterLevel - draft, c.y);
-                m_harbour.push_back(m_boats->spawnMoored(model, at, std::atan2(bow.x, bow.y)));
+                layBerth(model, at, std::atan2(bow.x, bow.y), 1, m_harbour);
                 ++tied;
                 break;
             }
@@ -1342,6 +1450,10 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
         const float draft = water::boatRestWaterline(model);
         const float needs = std::max(draft + 1.5f, 3.0f);
         bool roomy = deepWater(p, needs);
+        // Only in its season (water/BoatSeasons.h): nobody's out on a frozen lake, few in the cold shoulders.
+        if (boatSeasonsEnabled)
+            roomy = roomy && water::inSeason(model, water::boatCalendar(m_boatTrafficSeed * 31u + 7u), m_weather->dayOfYear(),
+                                             m_ice->coverAt(p), m_ice->waterTemperature(p));
         for (const auto& b : m_boats->boats())
             roomy = roomy && glm::length(glm::vec2(b->current.position.x, b->current.position.z) - p) > 60.0f;
         if (roomy) {
@@ -2601,11 +2713,12 @@ void Simulation::step(const SimInput& rawInput)
         RL_SIM_SCOPE("sim: boats before");
         const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
         stepBoatTraffic(me);
+        stepBoatSeasons(me);
         m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
         // Winter S5: ice in the way. Pancakes drag like porridge; a sheet has to be
         // broken by the bow (thin ice opens up a channel, thick ice stops it dead).
         for (const auto& b : m_boats->boats()) {
-            if (b->body.IsInvalid() || b->sunk)
+            if (b->body.IsInvalid() || b->sunk || b->carrier)
                 continue;
             const glm::vec2 v(b->velocity.x, b->velocity.z);
             const float speed = glm::length(v);
@@ -3499,6 +3612,13 @@ void Simulation::makeDestruction()
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
     m_skyscrapers = std::make_unique<destruction::SkyscraperSystem>(*m_physics, m_world);
     m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
+        // A boat on its trailer lies on the bunks where the game holds it (stepCarriedBoats): the two don't push.
+        if (!m_carryPairs.empty()) {
+            const uint32_t x = a.GetID().GetIndexAndSequenceNumber(), y = b.GetID().GetIndexAndSequenceNumber();
+            for (const auto& q : m_carryPairs)
+                if ((q.first == x && q.second == y) || (q.first == y && q.second == x))
+                    return false;
+        }
         return !m_spans || m_spans->allowContact(a, b, p);
     };
     m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);

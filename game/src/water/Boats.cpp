@@ -989,6 +989,22 @@ Boat* BoatSystem::spawn(int model, const glm::vec3& position, float yaw)
     return m_boats.back().get();
 }
 
+void BoatSystem::carry(Boat& b, uint32_t carrier, const glm::vec3& at)
+{
+    JPH::BodyInterface& bi = m_physics.bodies();
+    if (carrier) {
+        b.moored = b.anchored = false;
+        b.anchor = {};
+        b.driven = b.helmLeft = false;
+        b.asleep = b.riding = b.coarse = false;
+        b.aground = false;
+    }
+    b.carrier = carrier;
+    b.carriedAt = at;
+    bi.SetGravityFactor(b.body, carrier ? 0.0f : 1.0f);
+    bi.SetLinearAndAngularVelocity(b.body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+}
+
 void BoatSystem::relocate(Boat& b, const glm::vec3& position, float yaw)
 {
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
@@ -1500,6 +1516,15 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         Boat& b = *bp;
         const BoatDesign& d = design(b);
         const HullModel& hull = boatHull(b.model);
+
+        // On its trailer: the game holds it on the bunks (Simulation::stepCarriedBoats).
+        if (b.carrier) {
+            water.wakes().stop(b.id);
+            b.loads.clear();
+            b.throttle = b.engine = b.rpm = 0.0f;
+            b.last = {};
+            continue;
+        }
 
         // Tied up or anchored far from the player: hold it still and skip the water's sums
         // (not while it is taking on water, or settling to the bottom).
@@ -2113,6 +2138,8 @@ Boat* BoatSystem::nearest(const glm::vec3& point, float reach)
     Boat* best = nullptr;
     float bestD = reach;
     for (auto& b : m_boats) {
+        if (b->carrier)
+            continue; // on its trailer: nobody takes its helm there
         const BoatDesign& d = design(*b);
         const glm::vec3 local = glm::inverse(b->current.rotation) * (point - b->current.position);
         const glm::vec3 lo(-overallBeam(d.hull) * 0.5f, -0.5f, -d.hull.length * 0.5f), hi(overallBeam(d.hull) * 0.5f, d.hull.depth + 1.0f, d.hull.length * 0.5f);

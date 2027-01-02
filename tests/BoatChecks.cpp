@@ -8,6 +8,8 @@
 //
 // Run RedlineBoatChecks; non-zero exit if any check failed.
 
+#include "CarModels.h"
+#include "Cars.h"
 #include "Simulation.h"
 #include "World.h"
 #include "weather/LakeIce.h"
@@ -42,6 +44,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <map>
+#include <sstream>
+#include <sstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1408,6 +1412,244 @@ void subChecks()
     check(std::abs(b->last.displaced * kWaterDensity / d.mass - 1.0f) < 0.05f, "and she floats on them again", b->last.displaced * kWaterDensity / d.mass);
 }
 
+
+// Boats through the year (water/BoatSeasons.h; vvslov 01-02: the lake freezes, boats are for the warm months):
+// out of the water before the ice, back in after it, nobody's boat (Teo's least of all) left in the ice.
+void seasonChecks()
+{
+    using namespace sandbox;
+    using namespace sandbox::water;
+    std::printf("Boats through the year\n");
+    {
+        int early = 0, byDeadline = 0, late = 0, n = 2000;
+        float lo = 1e9f, hi = -1e9f, launchLo = 1e9f, launchHi = -1e9f;
+        for (int i = 0; i < n; ++i) {
+            const BoatCalendar c = boatCalendar(uint64_t(i) * 7919u + 3u);
+            lo = std::min(lo, c.haul), hi = std::max(hi, c.haul);
+            launchLo = std::min(launchLo, c.launch), launchHi = std::max(launchHi, c.launch);
+            early += c.haul < kHaulFrom + 10.0f;
+            byDeadline += c.haul <= kHaulBy;
+            late += c.haul > kLastOut;
+        }
+        check(lo >= kHaulFrom && hi <= kLastOut, "every boat comes out between 1 October and 15 November (latest, day)", hi);
+        check(byDeadline > n * 80 / 100 && byDeadline < n * 92 / 100, "most by the slips' 31 October deadline, a few stragglers (share %)",
+              100.0 * byDeadline / n);
+        check(early > n / 20, "the first ones in early October (share %)", 100.0 * early / n);
+        check(launchLo >= kLaunchFrom && launchHi <= kLaunchBy, "back in between 21 April and 1 June (latest, day)", launchHi);
+        const BoatCalendar mid;
+        const int trailer = int(BoatModel::BigShoulders25), tug = int(BoatModel::OreDog), yacht = int(BoatModel::Fulgore118);
+        check(!inSeason(trailer, mid, 20.0f, 0.0f, 1.0f) && !inSeason(yacht, mid, 20.0f, 0.0f, 1.0f), "nobody's boat is in on 20 January", 0.0);
+        check(inSeason(tug, mid, 20.0f, 0.0f, 1.0f) && !inSeason(tug, mid, 20.0f, 0.9f, 0.0f),
+              "the tug works the winter where the water's open, not where it's frozen", 0.0);
+        check(inSeason(trailer, mid, 190.0f, 0.0f, 20.0f), "in on 9 July", 0.0);
+        check(!inSeason(trailer, mid, 190.0f, 0.5f, 20.0f), "never with ice in its slip", 0.0);
+        check(!inSeason(trailer, mid, 140.0f, 0.0f, 2.5f) && inSeason(trailer, mid, 140.0f, 0.0f, 9.0f),
+              "a cold spring holds the launch back (water under 4 C)", 0.0);
+        check(winterKind(int(BoatModel::SkirlH6)) == WinterKind::YearRound && winterKind(int(BoatModel::Fulgore118)) == WinterKind::Away,
+              "the hovercraft stays out, the 37 m yacht is laid up away", 0.0);
+    }
+
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    sim.weather().setRegime(sandbox::weather::Regime::Fair, true);
+    sim.lakeIce().force(0.0f);
+    const glm::vec3 far(0.0f, 0.0f, -6000.0f); // the player well away from every harbour
+    auto inWater = [&]() {
+        int n = 0;
+        for (const auto& b : sim.berths())
+            n += b.boat != nullptr;
+        return n;
+    };
+    auto stored = [&]() {
+        int n = 0;
+        for (const auto& s : sim.storedBoats())
+            n += s.model >= 0;
+        return n;
+    };
+    sim.weather().setDayOfYear(190.0f);
+    sim.stepBoatSeasons(far, true);
+    const int summer = inWater();
+    const int berths = int(sim.berths().size());
+    int trailerable = 0, yearRound = 0;
+    for (const auto& b : sim.berths()) {
+        trailerable += b.yard >= 0;
+        yearRound += winterKind(b.model) == WinterKind::YearRound;
+    }
+    std::printf("    %d berths, %d with a winter yard, %d year-round; %zu yards; trailer model %d\n", berths, trailerable, yearRound,
+                sim.boatYards().size(), sim.boatTrailerModel());
+    for (const auto& y : sim.boatYards())
+        std::printf("      %s: %zu spots at %.0f %.0f\n", y.name.c_str(), y.spots.size(), y.centre.x, y.centre.y);
+    check(summer == berths && berths > 20, "every berth's boat is in the water in July", summer);
+    // Through the autumn a day at a time, nobody about: the marina empties over the month.
+    int atDeadline = -1, prev = summer;
+    bool steady = true;
+    for (float day = 265.0f; day <= 330.0f; day += 1.0f) {
+        sim.weather().setDayOfYear(day);
+        for (int k = 0; k < 130; ++k)
+            sim.stepBoatSeasons(far); // (2 s of decisions: a whole day decides once)
+        const int now = inWater();
+        steady = steady && now <= prev;
+        prev = now;
+        if (int(day) == int(kHaulBy) + 1)
+            atDeadline = now;
+    }
+    const int winter = inWater();
+    std::printf("    in the water: %d in July, %d on 1 November, %d by 26 November\n", summer, atDeadline, winter);
+    check(steady, "the marina only empties through the autumn (none go back in)", prev);
+    check(atDeadline > winter && atDeadline < summer * 3 / 10 + yearRound, "most are out by 1 November, a few stragglers left", atDeadline);
+    check(winter == yearRound, "by late November only the year-round boats are in the water", winter);
+    check(stored() == (sim.boatTrailerModel() >= 0 ? trailerable : 0), "the trailerable ones are on trailers in the yards", stored());
+    // Spring.
+    sim.weather().setDayOfYear(175.0f);
+    sim.stepBoatSeasons(far, true);
+    check(inWater() == summer && stored() == 0, "all back in the water by late June (a jump in the date: at once)", inWater());
+    // A jump to January in sight of the marina: at once, all the same (a load, a new game).
+    sim.weather().setDayOfYear(15.0f);
+    sim.stepBoatSeasons(sim.berths().front().at, true);
+    check(inWater() == yearRound, "a new game in January: the harbours are empty but for the working boats", inWater());
+
+    // Teo's boat left in the water in the autumn: the ice comes in and the harbour hauls her out.
+    sim.weather().setDayOfYear(190.0f);
+    sim.stepBoatSeasons(far, true);
+    Boat* mine = nullptr;
+    for (const auto& b : sim.berths())
+        if (b.boat && winterKind(b.model) == WinterKind::Trailer && (b.yard >= 0 || sim.boatTrailerModel() < 0))
+            mine = b.boat;
+    check(mine != nullptr, "a trailerable boat to own", mine ? 1 : 0);
+    if (!mine)
+        return;
+    const int myModel = mine->model;
+    const glm::vec3 myHome = mine->home;
+    mine->owned = true;
+    mine->uid = 7;
+    sim.stepBoatSeasons(far, true);
+    sim.weather().setDayOfYear(335.0f); // early December
+    sim.stepBoatSeasons(far, true);
+    bool stillIn = false;
+    for (const auto& b : sim.boats().boats())
+        stillIn = stillIn || (b->owned && b->uid == 7 && !b->carrier);
+    check(stillIn, "his boat isn't taken out just for the date (he looks after it)", stillIn);
+    sim.lakeIce().force(0.3f);
+    sim.stepBoatSeasons(far, true);
+    const Simulation::StoredBoat* his = nullptr;
+    for (const auto& s : sim.storedBoats())
+        if (s.model >= 0 && s.uid == 7)
+            his = &s;
+    bool told = false;
+    for (const std::string& m : sim.takeMessages())
+        told = told || m.find("hauled your") != std::string::npos;
+    check(his != nullptr && told, "ice round his boat: the harbour hauls her out and tells him", his ? 1 : 0);
+    bool frozen = false;
+    for (const auto& b : sim.boats().boats())
+        frozen = frozen || (b->owned && b->uid == 7 && !b->carrier);
+    check(!frozen, "and she isn't left in the ice", frozen);
+    // Saved and loaded: still out, still his, and her slip doesn't grow a second one.
+    {
+        std::ostringstream out;
+        sim.saveBoats(out);
+        const std::string text = out.str();
+        check(text.find(sim.boatTrailerModel() >= 0 ? " yard" : " laidup") != std::string::npos, "saved as hauled out", 0.0);
+        sim.clearOwnedBoats();
+        std::istringstream in(text);
+        for (std::string line; std::getline(in, line);)
+            sim.loadBoatLine(line);
+        sim.finishBoatLoad();
+        int mineNow = 0;
+        for (const auto& s : sim.storedBoats())
+            mineNow += s.model == myModel && s.uid == 7;
+        check(mineNow == 1, "loaded: his boat is back on its trailer, once", mineNow);
+        sim.lakeIce().force(0.0f);
+        sim.weather().setDayOfYear(175.0f);
+        sim.stepBoatSeasons(far, true);
+        int his2 = 0, npcs = 0;
+        for (const auto& b : sim.boats().boats()) {
+            his2 += b->owned && b->uid == 7 && !b->carrier;
+            npcs += !b->owned && b->model == myModel && glm::length(b->current.position - myHome) < 3.0f;
+        }
+        check(his2 == 1 && npcs == 0, "in June the harbour puts her back at her own slip, and nobody else's boat is in it", his2 * 10 + npcs);
+    }
+}
+
+// The winter yard near the player: trailers out in the world with their boats on the bunks, steady, the boat's weight on
+// the trailer; backed into the water, a boat floats off.
+void yardChecks()
+{
+    using namespace sandbox;
+    using namespace sandbox::water;
+    std::printf("Boats on their trailers in the winter yard\n");
+    if (Simulation::boatTrailerOverride == -2) {
+        // No Slipway pack on this machine: a flatbed trailer stands in for it (its bunks' place is the Slipway's).
+        const auto& list = carCatalogue();
+        for (size_t i = 0; i < list.size() && Simulation::boatTrailerOverride < 0; ++i)
+            if (carSlug(list[i]) == "tollgate-slipway-24" && !list[i].hidden)
+                Simulation::boatTrailerOverride = int(i);
+        for (size_t i = 0; i < list.size() && Simulation::boatTrailerOverride < 0; ++i)
+            if (list[i].physics.trailer && list[i].livery == Livery::Flatbed && !list[i].hidden)
+                Simulation::boatTrailerOverride = int(i);
+        if (Simulation::boatTrailerOverride < 0)
+            Simulation::boatTrailerOverride = -2;
+    }
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    sim.weather().setRegime(sandbox::weather::Regime::Fair, true);
+    std::printf("    trailer: %s (%d)\n", sim.boatTrailerModel() >= 0 ? carCatalogue()[size_t(sim.boatTrailerModel())].model.c_str() : "none",
+                sim.boatTrailerModel());
+    check(sim.boatTrailerModel() >= 0, "a trailer to put them on", sim.boatTrailerModel());
+    if (sim.boatTrailerModel() < 0)
+        return;
+    int spots = 0;
+    for (const auto& y : sim.boatYards()) {
+        spots += int(y.spots.size());
+        std::printf("      %s: %zu spots at %.0f %.0f\n", y.name.c_str(), y.spots.size(), y.centre.x, y.centre.y);
+    }
+    check(!sim.boatYards().empty() && spots > 10, "winter yards by the harbours (spots)", spots);
+    sim.weather().setDayOfYear(15.0f);
+    sim.stepBoatSeasons(glm::vec3(0.0f, 0.0f, -6000.0f), true);
+    // Walk up to the first yard.
+    const auto& yard = sim.boatYards().front();
+    const glm::vec3 me = yard.spots.front().at + glm::vec3(0.0f, 0.0f, -14.0f);
+    sim.spawnPlayer(me, 0.0f);
+    SimInput idle;
+    for (int i = 0; i < 60 * 8; ++i) {
+        sim.update(idle, Simulation::kStep);
+        sim.takeMessages();
+    }
+    int out = 0, steady = 0;
+    float worstGap = 0.0f;
+    for (const auto& st : sim.storedBoats()) {
+        if (st.model < 0 || !st.trailer || !st.boat)
+            continue;
+        ++out;
+        const Car* car = sim.cars().byId(st.trailer);
+        if (!car)
+            continue;
+        const glm::vec3 local = glm::inverse(car->current.rotation) * (st.boat->current.position - car->current.position);
+        const float gap = glm::length(local - st.boat->carriedAt);
+        worstGap = std::max(worstGap, gap);
+        const float tilt = glm::degrees(std::acos(std::clamp((car->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
+        steady += glm::length(car->vehicle->state().velocity) < 0.05f && tilt < 6.0f && car->current.position.y > st.at.y - 0.5f;
+    }
+    std::printf("    %d trailers out by the player, %d standing still and level, boats within %.3f m of their bunks\n", out, steady, worstGap);
+    check(out > 0, "trailers with their boats stand in the yard near the player", out);
+    check(steady == out, "standing still and level on the ground, boats aboard", steady);
+    check(worstGap < 0.05f, "each boat sits on its trailer's bunks (m off)", worstGap);
+    // Away from the yard: packed away again.
+    sim.spawnPlayer(me + glm::vec3(0.0f, 0.0f, -600.0f), 0.0f);
+    for (int i = 0; i < 60 * 2; ++i)
+        sim.update(idle, Simulation::kStep);
+    int still = 0;
+    for (const auto& st : sim.storedBoats())
+        still += st.model >= 0 && st.trailer;
+    check(still == 0, "and packed away once he's gone", still);
+    Simulation::boatTrailerOverride = -2;
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 2 && std::string(argv[1]) == "export") {
@@ -1486,6 +1728,12 @@ int main(int argc, char** argv)
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }
+    if (argc > 1 && std::string(argv[1]) == "season") {
+        seasonChecks();
+        yardChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "wakes") {
         wakeChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -1550,6 +1798,8 @@ int main(int argc, char** argv)
     packChecks();
     walkChecks();
     packLoaderChecks();
+    seasonChecks();
+    yardChecks();
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");

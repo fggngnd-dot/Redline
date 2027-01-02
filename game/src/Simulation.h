@@ -45,6 +45,7 @@
 #include "weather/Hail.h"
 #include "weather/Floods.h"
 #include "vehicles/Amphibian.h"
+#include "water/BoatSeasons.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "aircraft/Aircraft.h"
@@ -660,6 +661,64 @@ public:
     // A boat within reach to board with F ("F: take the Gannet 21 Dual"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
 
+    // Boats through the year (water/BoatSeasons.h; vvslov 01-02): every slip the marina and the harbours
+    // fill is a berth with its own season. Out of it (and whenever ice is in the berth) the boat isn't in
+    // the water: a trailerable one stands on its trailer in the harbour's winter yard, the big ones are
+    // laid up away. Teo's own boats never freeze in: the harbour hauls them out onto a trailer in the
+    // yard and tells him. Changes happen where nobody is looking (or all at once when the date jumps).
+    bool boatSeasonsEnabled = true;
+    struct Berth {
+        int model = 0;
+        glm::vec3 at{0.0f};
+        float yaw = 0.0f;
+        uint64_t seed = 0;
+        water::BoatCalendar calendar;
+        int group = 0;               // 0 Navel Pier's marina, 1 a coast pier, 2 out of town
+        int yard = -1;               // the winter yard it goes to (-1: none near)
+        water::Boat* boat = nullptr; // in the water now
+        int stored = -1;             // on its trailer in the yard: index into storedBoats()
+        uint32_t ownedBy = 0;        // Teo's (his save's uid): he looks after it, the season doesn't
+    };
+    // A boat on its trailer, wherever the trailer is (a winter yard; behind a pickup). Drawn and felt only
+    // near the player: the trailer a parked car, the boat held on its bunks.
+    struct StoredBoat {
+        int model = 0;
+        int berth = -1;          // the berth it came from (-1: none)
+        uint32_t uid = 0;        // Teo's boat (0: an owner's)
+        glm::vec3 at{0.0f};      // the trailer (car position) and its heading
+        float yaw = 0.0f;
+        int yard = -1;
+        int spot = -1;           // its place in the yard's rows
+        float flood = 0.0f;      // (Teo's: the water still in it, as a share)
+        glm::vec3 home{0.0f};    // Teo's: the slip it came from
+        float homeYaw = 0.0f;
+        bool haveHome = false;
+        uint32_t trailer = 0;    // the trailer's car id while it's out (0: packed away)
+        water::Boat* boat = nullptr;
+    };
+    struct BoatYard {
+        std::string name;        // "Navel Pier winter yard"
+        glm::vec2 centre{0.0f};
+        struct Spot {
+            glm::vec3 at{0.0f};
+            float yaw = 0.0f;
+            int taken = -1;      // storedBoats() index
+        };
+        std::vector<Spot> spots;
+    };
+    const std::vector<Berth>& berths() const { return m_berths; }
+    const std::vector<StoredBoat>& storedBoats() const { return m_stored; }
+    const std::vector<BoatYard>& boatYards() const { return m_yards; }
+    // The trailer the yards use (the Tollgate Slipway 24), or -1 where its pack isn't there: then the
+    // trailerable boats are laid up away too.
+    int boatTrailerModel() const;
+    static inline int boatTrailerOverride = -2; // the checks: another catalogue car stands in for it (-2: look it up)
+    // Works out which boats belong in the water today and moves the rest (run every couple of game seconds
+    // by step; `snap` moves them all now, in sight or not: a new game, a jump in the date, the checks).
+    void stepBoatSeasons(glm::vec3 me, bool snap = false);
+    // The nearest yard to a point and a free spot in it (-1: none with room).
+    int freeYardSpot(glm::vec2 near, int& spot) const;
+
     // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
     // bike lying about, and the player's while riding one.
     bikes::BikeSystem& bikes() { return *m_bikes; }
@@ -1002,6 +1061,24 @@ private:
     };
     std::vector<PendingBoat> m_pendingBoats;
     uint32_t m_nextBoatUid = 1;
+    // Boats through the year (stepBoatSeasons).
+    std::vector<Berth> m_berths;
+    std::vector<StoredBoat> m_stored;
+    std::vector<BoatYard> m_yards;
+    float m_seasonTimer = 0.0f;
+    float m_seasonDay = -1000.0f;  // the date the berths were last worked out for
+    float m_seasonSettle = 0.0f;   // s after the berths were laid: still settling in, moves happen at once
+    float m_frozenIn = 0.0f;       // s the player's boat has been held fast by the ice
+    std::vector<std::pair<uint32_t, uint32_t>> m_carryPairs; // boat and trailer (and tow car) bodies that don't touch
+    int m_toldYard = 0;            // Teo's boats hauled out since he was last told
+    water::Boat* berthBoat(Berth& b, std::vector<water::Boat*>& list);
+    void layBerth(int model, const glm::vec3& at, float yaw, int group, std::vector<water::Boat*>& list);
+    void findBoatYards();
+    int storeBoat(int model, int berth, int yard, int spot);
+    void dropStored(int index);      // its trailer and boat out of the world (the entry stays)
+    void releaseStored(int index);   // the entry gone too (back in the water, or away)
+    void stepCarriedBoats();
+    void haulOwnedBoat(water::Boat& b, const char* why);
     struct BoatTraffic {
         water::Boat* boat = nullptr;
         glm::vec2 target{0.0f};

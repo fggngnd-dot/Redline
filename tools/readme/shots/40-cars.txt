@@ -17,6 +17,7 @@ lifted-pickup | The G-1500 Ridgeback desert runner: long-travel lift, 35-inch mu
 boat-center-console | The Halcyon Gannet 21 Dual at the helm off Navel Pier | --boat 5 --hour 12.5 | at=40
 boat-stormcrow | The Halcyon Stormcrow 41 go-fast catamaran off Navel Pier | --boat 12 --hour 12.5 | at=40
 boat-marina | Navel Pier's marina: the Sciabola 38 and the Stormcrow 41 tied up | --camera 1626 3 -785 180 -6 --camera-fov 45 --hour 12.5 | at=40
+boat-marina-winter | Navel Pier in January: the lake frozen, the slips empty, the boats out of the water for the winter | --date 01-20 --camera 1626 3 -785 180 -6 --camera-fov 45 --hour 12.5 | at=40
 boat-promenade | Navel Pier's north promenade: day boats, the Solenne 40 sailing yacht and the Fulgore 118 motor yacht | --camera 1600 8 -650 0 -8 --camera-fov 70 --hour 12.5 | at=40
 boat-yacht | The Marisol Fulgore 118 motor yacht at Navel Pier | --camera 1690 12 -660 -42 -10 --camera-fov 55 --hour 12.5 | at=40
 boat-yacht-saloon | Inside the Fulgore 118: its saloon, walked through | --camera 1641 2.6 -699.3 90 -4 --camera-fov 75 --hour 12.5 | at=40
