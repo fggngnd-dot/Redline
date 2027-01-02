@@ -10,6 +10,10 @@ def mat(name, rgb, metal=0.0, rough=.5):
 def box(bm, c, s):
     r = bmesh.ops.create_cube(bm, size=1)['verts']
     for v in r: v.co = Vector((c[0] + v.co.x * s[0], c[1] + v.co.y * s[1], c[2] + v.co.z * s[2]))
+def rbox(bm, c, s, r=.01, seg=3):
+    res = bmesh.ops.create_cube(bm, size=1); vs = res['verts']
+    for v in vs: v.co = Vector((c[0] + v.co.x * s[0], c[1] + v.co.y * s[1], c[2] + v.co.z * s[2]))
+    bmesh.ops.bevel(bm, geom=list({e for v in vs for e in v.link_edges}), offset=min(r, min(s) * .45), segments=seg, affect='EDGES', profile=.5)
 def cyl(bm, a, b, r, seg=16):
     a, b = Vector(a), Vector(b); d = b - a
     res = bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r, radius2=r, depth=d.length)
@@ -17,6 +21,9 @@ def cyl(bm, a, b, r, seg=16):
     bmesh.ops.transform(bm, matrix=Matrix.Translation((a + b) / 2) @ rot, verts=res['verts'])
 def part(name, build, m):
     bm = bmesh.new(); build(bm); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    me.shade_smooth()
+    try: me.set_sharpness_by_angle(angle=math.radians(35))
+    except AttributeError: pass
     ob = bpy.data.objects.new(name, me); ob.data.materials.append(m); bpy.context.scene.collection.objects.link(ob); return ob
 def radiator(w=.66, h=.42, core_d=.026, tube_pitch=.0105, fin_pitch=.0022):
     alu = mat('alu', (.62, .63, .64), .9, .45); fin = mat('fin', (.50, .51, .52), .8, .6); tank = mat('tank', (.06, .06, .065), 0, .55)
@@ -40,10 +47,7 @@ def radiator(w=.66, h=.42, core_d=.026, tube_pitch=.0105, fin_pitch=.0022):
                 bm.faces.new((verts[j][0], verts[j + 1][0], verts[j + 1][1], verts[j][1]))
     def tanks(bm):
         for s in (-1, 1):
-            n0 = len(bm.verts)
-            box(bm, (s * (cw / 2 + .022), 0, 0), (.044, h + .02, core_d + .018))
-            bm.verts.ensure_lookup_table()
-            bmesh.ops.bevel(bm, geom=list(bm.verts[n0:]) + [e for e in bm.edges if e.verts[0].index >= n0 and e.verts[1].index >= n0], offset=.012, segments=4, affect='EDGES')
+            rbox(bm, (s * (cw / 2 + .022), 0, 0), (.044, h + .02, core_d + .018), .012, 4)
             for k in range(7):                          # the moulded stiffening ribs across the tank
                 box(bm, (s * (cw / 2 + .030), -h / 2 + .04 + k * (h - .08) / 6, 0), (.030, .004, core_d + .024))
             for yy in (-h / 2 + .02, h / 2 - .02):    # crimped header strips

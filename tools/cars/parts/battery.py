@@ -9,15 +9,13 @@ def battery(L=.26, W=.173, H=.225, case_rgb=(.05, .05, .055), label_rgb=(.75, .1
     lead = mat('lead', (.42, .42, .44), .8, .5); red = mat('boot_red', (.70, .06, .05), 0, .6); cab = mat('cable', (.03, .03, .03), 0, .7)
     steel = mat('steel_black', (.08, .08, .09), .6, .5); lab = mat('bat_label', label_rgb, 0, .45)
     def body(bm):
-        n0 = len(bm.verts); box(bm, (0, 0, H / 2 - .01), (L, W, H - .02)); bm.verts.ensure_lookup_table()
-        bmesh.ops.bevel(bm, geom=[e for e in bm.edges if e.verts[0].index >= n0], offset=.006, segments=3, affect='EDGES')
+        rbox(bm, (0, 0, H / 2 - .01), (L, W, H - .02), .006, 3)
         for i in range(9):                                   # vertical moulded ribs on the long sides
             x = -L / 2 + .02 + i * (L - .04) / 8
             for s in (-1, 1): box(bm, (x, s * (W / 2 + .002), H * .42), (.006, .004, H * .62))
         for s in (-1, 1): box(bm, (s * (L / 2 + .006), 0, H * .80), (.012, W * .55, .018))   # handle lugs
     def top(bm):
-        n0 = len(bm.verts); box(bm, (0, 0, H - .005), (L - .004, W - .004, .014)); bm.verts.ensure_lookup_table()
-        bmesh.ops.bevel(bm, geom=[e for e in bm.edges if e.verts[0].index >= n0], offset=.004, segments=2, affect='EDGES')
+        rbox(bm, (0, 0, H - .005), (L - .004, W - .004, .014), .004, 2)
         box(bm, (0, .012, H + .004), (L * .78, .034, .006))    # vent strip over the cell caps
         for i in range(6): cyl(bm, (-L * .34 + i * L * .136, -.035, H), (-L * .34 + i * L * .136, -.035, H + .006), .011, 14)
     def label(bm): box(bm, (0, -(W / 2 + .0048), H * .55), (L * .62, .0012, H * .36))   # (over the ribs)
