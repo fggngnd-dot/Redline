@@ -222,6 +222,13 @@ def relight(folder):
 
 
 if __name__ == "__main__":
-    for d in sys.argv[1:]:
+    args = sys.argv[1:]
+    if args and args[0].startswith("--near-budget="):
+        # (a road car seen in traffic: its level 1 thinned to this many triangles, not the near model itself)
+        BUDGET[1] = float(args[0].split("=")[1])
+        BASE[1] = 0.5
+        BUDGET[2] = 45000  # (and its level 2 a road car's, as the handed-over lighter versions are)
+        args = args[1:]
+    for d in args:
         FAR_SCALE[0] = 1.0
         relight(d)
