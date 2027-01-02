@@ -47,6 +47,11 @@ the same data; a feature normally lands in both.
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
   double vision, tint: `ScreenEffects`).
+- **Motion vectors** come without help from the game: each moving copy of a mesh is matched to the nearest copy
+  of the same mesh last frame (`Renderer::matchMotion`), and its move goes to the shaders. A copy that also turned
+  about its own X axis since then (a wheel) carries that turn too (`InstanceRecord::motion.w`), so spinning spokes
+  stay sharp under temporal AA and DLSS and blur the right way in the motion blur. Before, the spokes smeared and
+  seemed to stand still.
 - **Skinned meshes** on the GPU (people, animals), with crowd LODs.
 - **The 2D overlay** (`Overlay.h`): HUD, menus, map and phone are drawn as shapes and text into an
   `OverlayCanvas` in pixels, then composited last.

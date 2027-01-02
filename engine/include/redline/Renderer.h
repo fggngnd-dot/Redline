@@ -848,7 +848,7 @@ public:
         glm::vec4 rows[3];
         glm::vec4 params;
         glm::vec4 extra; // x: first bone in the bone palette (skinned meshes)
-        glm::vec4 motion; // xyz: how far this copy moved since last frame (motion vectors)
+        glm::vec4 motion; // xyz: how far this copy moved since last frame (motion vectors); w: radians it turned about its own X
     };
     static_assert(sizeof(InstanceRecord) == 96, "the shaders' instance layout assumes 96 bytes");
     // `count` copies of one mesh, records [first, first + count): one draw call.
@@ -915,6 +915,7 @@ protected:
         bool coarseOnly = false; // from coarseMeshes: drawn only into the scene probe
         int32_t previousBones = -1; // MeshInstance::previousBones
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
+        float spin = 0.0f;      // radians it turned about its own X axis since last frame (a wheel: motion vectors)
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
         bool proxyEverywhere = false; // MeshInstance::shadowMeshEverywhere: the proxy casts in every cascade, the original in none
@@ -1021,7 +1022,11 @@ protected:
     // (MeshInstance) is matched to the nearest copy of the same mesh last
     // frame (within a few metres) and DrawEntry::motion set to the difference.
     void matchMotion(size_t firstInstance);
-    std::unordered_map<const Mesh*, std::vector<glm::vec3>> m_prevOrigins; // last frame's copies, sorted by x
+    struct PrevCopy {
+        glm::vec3 origin;
+        glm::mat3 rotation;
+    };
+    std::unordered_map<const Mesh*, std::vector<PrevCopy>> m_prevOrigins; // last frame's copies, sorted by x
     // Seconds since the last frame (from Environment::time; 0 on the first
     // frame or after a jump). stepClock() at the start of render().
     float stepClock(float time);
