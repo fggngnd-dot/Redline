@@ -1,0 +1,203 @@
+"""Fits parts from this library into a car pack in place of the stand-ins it replaces.
+
+    python fit.py SLUG SRC.near.carpack SRC.parts DST.near.carpack
+
+Each car has a spec (SPECS below): every entry names the library part, the box of stand-in pieces it takes out
+(a welded piece goes only when every one of its points lies in that box, so body panels and hoses running through
+stay), where the part's base sits in car space and which way it faces. Parts are built in Blender (library space:
+X across, Y back to front, Z up) and written into the pack's body with their own colours; metal parts stay metal.
+After fitting, every new part is checked against the closed hood and against the pieces left in the bay."""
+import os, sys, math, json
+HERE = os.path.dirname(os.path.abspath(globals().get("__file__", "/tmp/b5wt/tools/cars/parts/x")))
+sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'oneoffs'))
+import numpy as np, bpy
+import pack
+from kit import Part, look, PLAIN, METAL
+from common import clear
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+SPECS = {
+    # Hoshida Serene (Toyoyo Calmly): 2.5 twin cam, battery front right, air box front left with the fuse box behind it
+    "toyoyo-calmly-hand": [
+        dict(part="battery", take=((-.56, .52, 1.88), (-.37, .76, 2.24)), at=(-.465, .53, 2.022), yaw=90, mirror=True,
+             args=dict(L=.25, W=.165, H=.15, label_rgb=(.10, .30, .62), leads='neg'),
+             # the car's own red cable comes in over the old battery's top: its last 7 cm come down into the new post's boot
+             bend=[((-.493, .757, 1.93), .07, (0, -.045, 0))]),
+        dict(part="airbox", take=((.29, .62, 1.73), (.51, .79, 1.99)), at=(.40, .635, 1.86), yaw=0,
+             args=dict(L=.20, W=.235, H=.136, bellows=False, snorkel=False)),
+        dict(part="fusebox", take=((.32, .76, 1.51), (.45, .86, 1.745)), at=(.385, .772, 1.59), yaw=0,
+             args=dict(L=.17, W=.11, H=.078)),
+    ],
+}
+
+def build(part, args):
+    clear()
+    if part == "battery": _bat.battery(**args)
+    elif part == "airbox": _abx.airbox(**args)
+    elif part == "fusebox": _uh.fusebox(**args)
+    elif part == "alternator": _uh.alternator(**args)
+    elif part == "master_cylinder": _uh.master_cylinder(**args)
+    elif part == "reservoir": _uh.reservoir(**args)
+    elif part == "coil_rail": _ign.coil_rail(**args)
+    else: raise SystemExit("unknown part " + part)
+    return list(bpy.data.objects)
+
+def arrays(ob):
+    """One Blender object -> (P, N, T, colour, metal) in library space, split at hard edges."""
+    me = ob.data; me.calc_loop_triangles()
+    co = np.array([v.co[:] for v in me.vertices]); cn = np.array([c.vector[:] for c in me.corner_normals])
+    lt = me.loop_triangles; vi = np.array([t.vertices[:] for t in lt]); li = np.array([t.loops[:] for t in lt])
+    key = np.c_[vi.ravel(), np.round(cn[li.ravel()] * 1000)]
+    uk, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
+    P = co[uk[:, 0].astype(int)]; N = np.zeros((len(uk), 3)); N[inv] = cn[li.ravel()]
+    m = ob.data.materials[0]
+    return P, N, inv.reshape(-1, 3), np.array(m.diffuse_color[:3]), m.metallic > .5
+
+def to_car(P, yaw, at, mirror=False):
+    if mirror: P = P * np.array([1, -1, 1])
+    a = math.radians(yaw); c, s = math.cos(a), math.sin(a)
+    X = P[:, 0] * c - P[:, 1] * s; Y = P[:, 0] * s + P[:, 1] * c
+    return np.c_[-X, P[:, 2], Y] + np.asarray(at)          # library (X, Y, Z) -> car (-X, Z, Y): a turn, not a mirror
+
+def welded(P, T):
+    key = np.round(P / .001).astype(np.int64); _, w = np.unique(key, axis=0, return_inverse=True); w = w.ravel(); WT = w[T]; n = WT.max() + 1
+    r = np.r_[WT[:, 0], WT[:, 1], WT[:, 2]]; c = np.r_[WT[:, 1], WT[:, 2], WT[:, 0]]
+    _, lab = connected_components(coo_matrix((np.ones(len(r)), (r, c)), shape=(n, n)), directed=False)
+    return lab[WT[:, 0]]
+
+# The handed-over cars' engine kit repeats the same stand-in boxes (sorted sizes, m), placed per car.
+KIT = {"battery": (.169, .179, .249), "airbox": (.129, .199, .239), "fusebox": (.079, .119, .219)}
+
+def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008):
+    """Spec entries for every kit stand-in found in the bay: each is taken out with whatever lies on it (lid, ribs,
+    clips, terminal caps) and the library part goes on the same footing, sized to the same room."""
+    n = tl.max() + 1; lo = np.full((n, 3), 9.); hi = np.full((n, 3), -9.)
+    np.minimum.at(lo, tl, P[T].min(1)); np.maximum.at(hi, tl, P[T].max(1)); s = hi - lo; c = (lo + hi) / 2
+    inbay = np.all((c > bay_lo) & (c < bay_hi), 1)
+    cnt = np.bincount(tl, minlength=n); col = np.zeros((n, 3)); np.add.at(col, tl, C[T].mean(1)); col /= np.maximum(cnt, 1)[:, None]
+    red = (col[:, 0] > .45) & (col[:, 1] < .25)
+    ops = []
+    for kind, dims in KIT.items():
+        for k in np.nonzero(inbay & (np.abs(np.sort(s, 1) - np.array(dims)).max(1) < tol) & (col.max(1) < .2))[0]:
+            a, b = lo[k].copy(), hi[k].copy()
+            # what lies on it goes with it: pieces whose footprint is inside its own (+1.2 cm) and sit within 6 cm above its top
+            on = inbay & np.all((lo[:, [0, 2]] > a[[0, 2]] - .012) & (hi[:, [0, 2]] < b[[0, 2]] + .012), 1) & (lo[:, 1] > b[1] - .03) & (hi[:, 1] < b[1] + .06)
+            top = max(b[1], hi[on, 1].max() if on.any() else b[1])
+            take = (a - .012, np.r_[b[0] + .012, top + .004, b[2] + .012]); base = np.r_[c[k][0], a[1], c[k][2]]
+            sx, sz = s[k][0], s[k][2]; along_z = sz > sx; room = top - a[1]
+            if kind == "battery":
+                L, W = (sz, sx) if along_z else (sx, sz); H = room - .036
+                op = dict(part="battery", take=take, at=tuple(base), args=dict(L=L - .004, W=W - .004, H=H, leads="neg"))
+                # which way round: the positive post under the car's own red lead, whose end is then brought onto it
+                lead = None
+                for j in np.nonzero(red & inbay)[0]:
+                    V = P[np.unique(T[tl == j].ravel())]
+                    q = np.all((V[:, [0, 2]] > a[[0, 2]] - .04) & (V[:, [0, 2]] < b[[0, 2]] + .04), 1) & (V[:, 1] > b[1] - .03) & (V[:, 1] < top + .07)
+                    if q.sum() > 3 and not on[j]:                 # its end: the window point farthest along the lead
+                        far = V[q][np.argmax(np.linalg.norm(V[q] - V.mean(0), axis=1))]
+                        lead = V[np.linalg.norm(V - far, axis=1) < .02].mean(0)
+                best = None
+                for yaw in ((90, 270) if along_z else (0, 180)):
+                    for mi in (False, True):
+                        post = to_car(np.array([[-L * .38, W * .28, H + .02]]), yaw, base, mi)[0]
+                        d = 0 if lead is None else np.linalg.norm((post - lead)[[0, 2]])
+                        if best is None or d < best[0]: best = (d, yaw, mi, post)
+                op.update(yaw=best[1], mirror=best[2])
+                if lead is not None: op["bend"] = [(tuple(lead), .09, tuple(best[3] + np.r_[0, .008, 0] - lead))]
+            elif kind == "airbox":
+                op = dict(part="airbox", take=take, at=tuple(base), yaw=0, args=dict(L=sx, W=sz, H=room * .97, bellows=False, snorkel=False))
+            else:
+                L, W = (sz, sx) if along_z else (sx, sz)
+                op = dict(part="fusebox", take=take, at=tuple(base), yaw=90 if along_z else 0, args=dict(L=L - .02, W=W, H=room * .92))
+            if not any(o["part"] == op["part"] and np.linalg.norm(np.subtract(o["at"], op["at"])) < .02 for o in ops):
+                ops.append(op)                              # (some packs carry a second copy of a piece: one part each)
+    return ops
+
+def place(op):
+    objs = build(op["part"], op["args"]); new = []; mi = op.get("mirror", False)
+    for ob in objs:
+        p, n, t, col, metal = arrays(ob)
+        q = to_car(p, op["yaw"], op["at"], mi); nn = to_car(n, op["yaw"], (0, 0, 0), mi)
+        new.append(dict(P=q, N=nn, T=t[:, ::-1] if mi else t, col=col, metal=metal, name=ob.name))
+    return new
+
+SOLID = ("case", "shell", "body", "lid")
+def clash(new, Q, sh=.004):
+    """Kept bay points inside the solid pieces (case, shell, body, lid) of a new part."""
+    hit = np.zeros(len(Q), bool)
+    for x in new:
+        if any(k in x["name"] for k in SOLID):
+            a, b = x["P"].min(0), x["P"].max(0); hit |= np.all((Q > a + sh) & (Q < b - sh), 1)
+    return hit
+
+def hood_gap(new, hood):
+    if hood is None: return None
+    allq = np.concatenate([x["P"] for x in new]); lo, hi = allq.min(0), allq.max(0); H = hood[0]
+    over = (H[:, 0] > lo[0]) & (H[:, 0] < hi[0]) & (H[:, 2] > lo[2]) & (H[:, 2] < hi[2])
+    return float(H[over, 1].min() - hi[1]) if over.any() else None
+
+def fit(slug, src, parts_path, dst):
+    meshes = pack.read(src); P, N, C, M, U, T = meshes["body"]; hood = meshes.get("hood")
+    tl = welded(P, T); keep = np.ones(len(T), bool); added = []; report = []
+    spec = SPECS.get(slug)
+    if spec is None:
+        hz = hood[0][:, 2]
+        spec = auto_spec(P, C, T, tl, np.array([-.85, .15, hz.min() - .05]), np.array([.85, 1.4, hz.max() + .05]))
+    for op in spec:
+        lo, hi = map(np.asarray, op["take"])
+        inside = np.all((P >= lo) & (P <= hi), 1)
+        comp_all = np.bincount(tl, weights=(~inside[T]).sum(1), minlength=tl.max() + 1) == 0   # every point inside
+        gone = comp_all[tl] & keep
+        uv = U[np.unique(T[gone].ravel())]; op_uv = tuple(np.median(uv, 0)) if len(uv) else (0.0, -1.0)
+        keep &= ~gone
+        kv = np.unique(T[keep].ravel())
+        # too tall for the closed hood: lower the part's height until it clears by 8 mm
+        new = place(op)
+        for _ in range(6):
+            g = hood_gap(new, hood)
+            if g is None or g >= .008 or "H" not in op["args"]: break
+            op["args"]["H"] += g - .008; new = place(op)
+        # clear of the pieces that stay: slide it up to 8 cm along the floor until nothing of theirs is inside it
+        if op["part"] != "airbox":                          # (the car's own ducts run into an air box: meant)
+            base = np.asarray(op["at"], float); best = None
+            for r in (0, .01, .02, .03, .04, .05, .06, .08):
+                for dx, dz in ((0, 0),) if r == 0 else ((r, 0), (-r, 0), (0, r), (0, -r)):
+                    op["at"] = tuple(base + (dx, 0, dz)); new = place(op); n_in = int(clash(new, P[kv]).sum())
+                    if best is None or n_in < best[0]: best = (n_in, op["at"])
+                    if n_in == 0: break
+                if best[0] == 0: break
+            if op["at"] != best[1]: op["at"] = best[1]; new = place(op)
+            if "bend" in op and tuple(base) != tuple(op["at"]):
+                sh = np.asarray(op["at"]) - base; op["bend"] = [(c, r, tuple(np.asarray(d) + sh)) for c, r, d in op["bend"]]
+        for c, rad, d in op.get("bend", ()):               # a kept cable or hose end brought onto its new fitting
+            ax = np.asarray(d) == 0                         # distance measured square to the move, so a cable's cross-section moves as one
+            if not ax.any(): ax = ~ax
+            dist = np.linalg.norm((P - np.asarray(c))[:, ax], axis=1); w = np.clip(1 - dist / rad, 0, 1); w = w * w * (3 - 2 * w)
+            vk = np.zeros(len(P), bool); vk[kv] = True
+            P = P + np.outer(w * vk, d)
+        for x in new: x["uv"] = op_uv
+        added += new
+        hit = clash(new, P[kv]); allq = np.concatenate([x["P"] for x in new])
+        r = dict(part=op["part"], at=np.round(op["at"], 3).tolist(), yaw=op["yaw"], mirror=op.get("mirror", False),
+                 args={k: (round(v, 3) if isinstance(v, float) else v) for k, v in op["args"].items()},
+                 took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood), kept_pts_inside=int(hit.sum()))
+        if hit.any():
+            vt = np.zeros(len(P), bool); vt[kv[hit]] = True; ids, cnt = np.unique(tl[keep][vt[T[keep]].any(1)], return_counts=True)
+            r["by_piece"] = {int(i): int(c) for i, c in zip(ids, cnt)}
+        report.append(r)
+    body = Part("body"); body.ch.append((P, N, C, M.astype(np.int32), U, T[keep]))
+    for x in added:
+        q = x["P"]; body.raw(q, x["N"], x["T"], look(METAL if x["metal"] else PLAIN, x["col"]), np.tile(x["col"], (len(q), 1)), np.tile(x["uv"], (len(q), 1)))
+    out = {}
+    for name, (p, n, c, m, u, t) in meshes.items():
+        if name == "body": out[name] = body; continue
+        o = Part(name); o.ch.append((p, n, c, m.astype(np.int32), u, t)); out[name] = o
+    pack.write(dst, out)
+    for r in report: print(json.dumps(r))
+    return report
+
+if __name__ == "__main__":
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    fit(*a[:4])

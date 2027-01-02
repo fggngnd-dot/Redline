@@ -4,7 +4,7 @@ red boot), cable clamps with their bolts, the cables leaving in a bend, the hold
 import os, sys, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(globals().get("__file__", "/tmp/b5wt/tools/cars/parts/x"))))
 from common import *
-def battery(L=.26, W=.173, H=.225, case_rgb=(.05, .05, .055), label_rgb=(.75, .12, .10), era='modern'):
+def battery(L=.26, W=.173, H=.225, case_rgb=(.05, .05, .055), label_rgb=(.75, .12, .10), era='modern', leads='both'):
     case = mat('bat_case', case_rgb, 0, .55); lid = mat('bat_lid', tuple(c * 1.4 for c in case_rgb), 0, .5)
     lead = mat('lead', (.42, .42, .44), .8, .5); red = mat('boot_red', (.70, .06, .05), 0, .6); cab = mat('cable', (.03, .03, .03), 0, .7)
     steel = mat('steel_black', (.08, .08, .09), .6, .5); lab = mat('bat_label', label_rgb, 0, .45)
@@ -33,7 +33,7 @@ def battery(L=.26, W=.173, H=.225, case_rgb=(.05, .05, .055), label_rgb=(.75, .1
         x, y = -L * .38, W * .28
         cyl(bm, (x, y, H + .02), (x, y, H + .034), .019, 20)
     def cables(bm):
-        for s in (-1, 1):
+        for s in {'both': (-1, 1), 'neg': (1,), 'none': ()}[leads]:
             x, y = s * L * .38 + s * .036, W * .28
             pts = [(x, y, H + .013), (x + s * .03, y, H + .02), (x + s * .06, y + .02, H + .01), (x + s * .08, y + .06, H - .04)]
             for a, b in zip(pts, pts[1:]): cyl(bm, a, b, .0075, 12)

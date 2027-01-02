@@ -18,11 +18,18 @@ def fusebox(at=(0, 0, 0), L=.22, W=.14, H=.09, rgb=(.05, .05, .055)):
         rbox(bm, a + Vector((0, 0, H * .975)), (L * .6, W * .5, .004), .002, 1)          # fuse map recess
         rbox(bm, a + Vector((L / 2 + .004, 0, H * .72)), (.008, .04, .02), .003, 2)       # latch
         for s in (-1, 1): cyl(bm, a + Vector((-L / 2 - .003, s * W * .3, H * .72)), a + Vector((-L / 2 - .003, s * W * .3 + s * .02, H * .72)), .005, 10)   # hinges
-    def feed(bm):
-        cyl(bm, a + Vector((L * .3, -W / 2, H * .5)), a + Vector((L * .3, -W / 2 - .05, H * .3)), .009, 12)
-    def harness(bm):
-        cyl(bm, a + Vector((-L * .2, -W / 2, H * .3)), a + Vector((-L * .2, -W / 2 - .02, H * .3)), .02, 16)   # grommet
-        cyl(bm, a + Vector((-L * .2, -W / 2 - .02, H * .3)), a + Vector((-L * .25, -W / 2 - .14, H * .1)), .014, 14)
+    def feed(bm):                                           # the battery feed: out of its stud, down the side, into the bay
+        o = a + Vector((L * .3, -W / 2, H * .5)); pts = [o, o + Vector((0, -.025, -.01)), o + Vector((0, -.035, -.05)), o + Vector((0, -.035, -.16))]
+        for p0, p1 in zip(pts, pts[1:]): cyl(bm, p0, p1, .009, 12)
+        for q in pts[1:-1]: sphere(bm, q, .009)
+        box(bm, o + Vector((0, -.004, 0)), (.03, .008, .022))                   # its stud cover
+    def harness(bm):                                        # the main loom leaves through a grommet and drops into the bay
+        o = a + Vector((-L * .2, -W / 2, H * .3))
+        cyl(bm, o, o + Vector((0, -.02, 0)), .02, 16)
+        pts = [o + Vector((0, -.02, 0)), o + Vector((0, -.045, -.02)), o + Vector((-.01, -.05, -.07)), o + Vector((-.02, -.05, -.18))]
+        for p0, p1 in zip(pts, pts[1:]): cyl(bm, p0, p1, .014, 14)
+        for q in pts[1:-1]: sphere(bm, q, .014)
+        for q in (pts[2] + Vector((0, 0, -.03)),): cyl(bm, q - Vector((0, 0, .006)), q + Vector((0, 0, .006)), .017, 14)   # a clip on it
     part('fbx_body', body, b); part('fbx_lid', lid, lidm); part('fbx_feed', feed, red); part('fbx_loom', harness, loom)
 def alternator(at=(0, 0, 0), r=.065, length=.11, axis=(0, 1, 0)):
     a = Vector(at); d = Vector(axis).normalized(); alu = mat('alt_case', (.62, .62, .60), .8, .45); steel = mat('alt_steel', (.30, .30, .32), .9, .4)
