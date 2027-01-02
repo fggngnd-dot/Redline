@@ -221,6 +221,7 @@ private:
         Car* car = nullptr;
         int tyre = -1;
         uint32_t ghost = 0; // a traffic ghost's id (no body yet: solidGhost makes it one)
+        bool innerTyre = false; // the inside one of a dual pair
     };
 
     Hit traceBullet(const glm::vec3& from, const glm::vec3& dir, float range) const;

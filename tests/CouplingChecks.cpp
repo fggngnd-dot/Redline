@@ -205,7 +205,7 @@ int main()
             check(moved > 40.0f, name + ": the trailer comes along (m in 25 s)", moved);
             check(std::abs(noseOff) < 0.15f, name + ": its nose rides on the plate (m off)", noseOff);
             check(gap < 0.12f, name + ": the kingpin sits in the plate's jaws (m off its middle)", gap);
-            check(trailer->vehicle->state().wheelsOnGround == 4, name + ": on all its wheels", trailer->vehicle->state().wheelsOnGround);
+            check(trailer->vehicle->state().wheelsOnGround == trailer->vehicle->wheelCount(), name + ": on all its wheels", trailer->vehicle->state().wheelsOnGround);
         }
 
     // --- Caravans and campers behind their pickup: on the ball, or the fifth wheel in its bed ---
@@ -252,9 +252,9 @@ int main()
             std::printf("    standing: pickup %d wheels down, nose %.2f deg up; caravan %d wheels down, ball %.3f m off\n",
                         pickup->vehicle->state().wheelsOnGround, double(pitch), caravan->vehicle->state().wheelsOnGround,
                         double(glm::length(worldPoint(*pickup, ball) - worldPoint(*caravan, rm.coupling))));
-            check(pickup->vehicle->state().wheelsOnGround == 4, name + ": standing, the pickup is on all four wheels",
+            check(pickup->vehicle->state().wheelsOnGround == pickup->vehicle->wheelCount(), name + ": standing, the pickup is on all four wheels",
                   pickup->vehicle->state().wheelsOnGround);
-            check(caravan->vehicle->state().wheelsOnGround == 4, name + ": and the caravan on its own",
+            check(caravan->vehicle->state().wheelsOnGround == caravan->vehicle->wheelCount(), name + ": and the caravan on its own",
                   caravan->vehicle->state().wheelsOnGround);
             check(pitch < 2.5f && pitch > -0.5f, name + ": the pickup squats a little at the back, no more (nose up, degrees)", pitch);
             // Pull away: 0-80 km/h, then brake to a stop, then a full-lock turn at walking pace.

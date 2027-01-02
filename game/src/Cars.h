@@ -106,7 +106,7 @@ struct Car {
     std::unique_ptr<redline::physics::Vehicle> vehicle;
     // Where it was at the last two steps (for smooth drawing between them).
     redline::physics::BoneTransform previous, current;
-    std::array<redline::physics::WheelState, 4> previousWheels{}, wheels{};
+    redline::physics::WheelStates previousWheels{}, wheels{};
     std::array<WheelRoad, 4> road{};
     std::vector<Dent> dents;
     uint32_t damageVersion = 0; // goes up whenever dents change

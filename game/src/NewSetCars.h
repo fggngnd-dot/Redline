@@ -42,6 +42,8 @@ struct NewSetSpec {
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
+    // `axle name z track radius width twin spacing lock driven lift`: every real axle. Twin = dual tyres on it.
+    bool twinFront = false, twinRear = false;
     std::vector<std::string> workNames; // the job controls its Work pieces follow
     // Quads, trikes and side-by-sides (tools/cars/newset/small.py): which pairs have a knuckle or upright to draw
     // as their brake (`brakes F R`; a quad's solid rear axle has none, a trike's fork and swingarm carry theirs).
