@@ -21,7 +21,9 @@ def lettering(name, text, at, size, m, rot_x=0.0, rot_z=0.0, depth=.0006, align=
     ob = bpy.data.objects.new(name, cu); bpy.context.scene.collection.objects.link(ob)
     ob.location = at; ob.rotation_euler = (rot_x, 0, rot_z)
     dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    bpy.data.objects.remove(ob); out = bpy.data.objects.new(name, me); out.matrix_world = Matrix.LocRotScale(Vector(at), Matrix.Rotation(rot_x, 4, 'X').to_quaternion() @ Matrix.Rotation(rot_z, 4, 'Z').to_quaternion(), None)
+    bpy.data.objects.remove(ob); out = bpy.data.objects.new(name, me)
+    # (the placing baked into the mesh itself: the fit tool reads vertex positions, not object transforms)
+    me.transform(Matrix.LocRotScale(Vector(at), Matrix.Rotation(rot_x, 4, 'X').to_quaternion() @ Matrix.Rotation(rot_z, 4, 'Z').to_quaternion(), None))
     me.materials.append(m); bpy.context.scene.collection.objects.link(out)
     for p in me.polygons: p.use_smooth = False
     return out
@@ -118,8 +120,16 @@ def battery2(kind='agm', L=.278, W=.175, H=.19, case_rgb=(.06, .06, .065), lid_r
     def cable(bm, s, end):
         x = s * post_x - s * .06; y = post_y; z = post_base + .0105
         end = Vector(end) if end else Vector((x - s * .10, y + .05, -.05))
-        pts = bend((x, y, z), (x - s * .05, y + .01, z + .012), end, 8)
+        a0 = Vector((x, y, z))
+        if s > 0 and pos_lead:   # to the car's own lead: out of the boot, then a natural arch over to where it ends
+            out = a0 + Vector((-.025, 0, .004)); mid = (out + end) / 2 + Vector((0, 0, .015 + .12 * (end - out).length))
+            pts = [tuple(a0)] + bend(out, mid, end, 9)
+        else:
+            pts = bend((x, y, z), (x - s * .05, y + .01, z + .012), end, 8)
         tube(bm, pts, .0078, 14)
+        if s > 0 and pos_lead:                   # heat-shrink sleeve over the join with the car's own lead
+            a, b = Vector(pts[-1]), Vector(pts[-2]); t = (a - b).normalized()
+            cyl(bm, a - t * .025, a + t * .006, .0095, 14)
     def cable_pos(bm): cable(bm, 1, pos_lead)
     def cable_neg(bm): cable(bm, -1, neg_lead)
     def boot(bm):                                                                    # the red boot over the + clamp
@@ -166,7 +176,7 @@ def battery2(kind='agm', L=.278, W=.175, H=.19, case_rgb=(.06, .06, .065), lid_r
         obs.append(lettering('b2_spec_top', spec, (-L * .05, -W * .43, top + .0006), .0072, txt))
         obs.append(lettering('b2_warn', 'DANGER  -  EXPLOSIVE GASES  -  ACID', (0, -W / 2 - .0022, H * .30), .0065, txt, rot_x=math.pi / 2))
     else:
-        zt = top + (.0035 if kind == 'agm' else .0045)
+        zt = top + (.0054 if kind == 'agm' else .0064)
         obs.append(lettering('b2_brand', brand, (L * .08, -.005, zt), .024, acc))
         obs.append(lettering('b2_spec', spec, (L * .08, -.030, zt), .0095, txt))
         obs.append(lettering('b2_type', 'AGM  START-STOP' if kind == 'agm' else 'EN 680A  H6', (L * .08, .016, zt), .0075, txt))

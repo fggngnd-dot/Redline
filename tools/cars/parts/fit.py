@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -36,6 +36,7 @@ def build(part, args):
     clear()
     if part == "battery2": _bat2.battery2(**args)
     elif part == "airbox2": _abx2.airbox2(**args)
+    elif part == "fusebox2": _fb2.fusebox2(**args)
     elif part == "battery": _bat.battery(**args)
     elif part == "airbox": _abx.airbox(**args)
     elif part == "fusebox": _uh.fusebox(**args)
@@ -63,6 +64,14 @@ def to_car(P, yaw, at, mirror=False):
     X = P[:, 0] * c - P[:, 1] * s; Y = P[:, 0] * s + P[:, 1] * c
     return np.c_[-X, P[:, 2], Y] + np.asarray(at)          # library (X, Y, Z) -> car (-X, Z, Y): a turn, not a mirror
 
+def to_lib(Q, yaw, at, mirror=False):
+    """Car space back to library space (the inverse of to_car)."""
+    Q = np.atleast_2d(np.asarray(Q, float)) - np.asarray(at); Xr, Yr, Z = -Q[:, 0], Q[:, 2], Q[:, 1]
+    a = math.radians(yaw); c, s = math.cos(a), math.sin(a)
+    X = Xr * c + Yr * s; Y = -Xr * s + Yr * c
+    if mirror: Y = -Y
+    return np.c_[X, Y, Z]
+
 def welded(P, T):
     key = np.round(P / .001).astype(np.int64); _, w = np.unique(key, axis=0, return_inverse=True); w = w.ravel(); WT = w[T]; n = WT.max() + 1
     r = np.r_[WT[:, 0], WT[:, 1], WT[:, 2]]; c = np.r_[WT[:, 1], WT[:, 2], WT[:, 0]]
@@ -73,15 +82,15 @@ def welded(P, T):
 # pale translucent flooded batteries, American ones black top-posts, German ones low AGM boxes with the posts sunk in.
 MAKES = {
     "toyoyo": dict(battery=dict(kind="flooded", brand="ARATA", spec="12V  45Ah  430 CCA", case_rgb=(.74, .74, .70), lid_rgb=(.20, .20, .21), accent=(.10, .30, .65)),
-                   airbox=dict(kind="panel", brand="TOYOYO   2.5  DOHC")),
+                   airbox=dict(kind="panel", brand="TOYOYO   2.5  DOHC"), fusebox=dict(kind="jp")),
     "hondont": dict(battery=dict(kind="flooded", brand="KOMORI", spec="12V  40Ah  390 CCA", case_rgb=(.80, .80, .78), lid_rgb=(.12, .12, .13), accent=(.75, .10, .08)),
-                    airbox=dict(kind="panel", brand="HONDONT   i-VT", rgb=(.045, .045, .05))),
+                    airbox=dict(kind="panel", brand="HONDONT   i-VT", rgb=(.045, .045, .05)), fusebox=dict(kind="jp")),
     "dodgy": dict(battery=dict(kind="agm", brand="MAXWELL", spec="12V  80Ah  800 CCA", accent=(.80, .10, .08)),
-                  airbox=dict(kind="panel", brand="DODGY   5.7  V8")),
+                  airbox=dict(kind="panel", brand="DODGY   5.7  V8"), fusebox=dict(kind="us")),
     "fraud": dict(battery=dict(kind="flooded", brand="TRUCORE", spec="12V  75Ah  750 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.10, .22, .50), accent=(.92, .92, .90)),
-                  airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT", rgb=(.05, .05, .055))),
+                  airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT", rgb=(.05, .05, .055)), fusebox=dict(kind="us")),
     "bmv": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  90Ah  900A EN", accent=(.75, .75, .78), holddown="foot"),
-                airbox=dict(kind="long", brand="BMV   M-SIX")),
+                airbox=dict(kind="long", brand="BMV   M-SIX"), fusebox=dict(kind="de")),
 }
 def make_of(slug):
     return MAKES.get(slug.split("-")[0])
@@ -131,8 +140,10 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
                         if best is None or d < best[0]: best = (d, yaw, mi, post)
                 op.update(yaw=best[1], mirror=best[2])
                 if lead is not None:
-                    op["bend"] = [(tuple(lead), .09, tuple(best[3] + np.r_[0, .008, 0] - lead))]
-                    if make: op["args"]["pos_cable"] = False
+                    if make:   # the car's red lead is cut back 8 cm from its end; a new cable runs from the boot to the cut
+                        op["cut"] = (tuple(lead), .08)
+                    else:
+                        op["bend"] = [(tuple(lead), .09, tuple(best[3] + np.r_[0, .008, 0] - lead))]
             elif kind == "airbox":
                 if make:
                     op = dict(part="airbox2", take=take, at=tuple(base), yaw=0, args=dict(make["airbox"], L=sx, W=sz, H=room * .97, snorkel=False, boot_len=.05))
@@ -140,7 +151,10 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
                     op = dict(part="airbox", take=take, at=tuple(base), yaw=0, args=dict(L=sx, W=sz, H=room * .97, bellows=False, snorkel=False))
             else:
                 L, W = (sz, sx) if along_z else (sx, sz)
-                op = dict(part="fusebox", take=take, at=tuple(base), yaw=90 if along_z else 0, args=dict(L=L - .02, W=W, H=room * .92))
+                if make:
+                    op = dict(part="fusebox2", take=take, at=tuple(base), yaw=90 if along_z else 0, args=dict(make["fusebox"], L=L - .02 - (.06 if make["fusebox"]["kind"] in ("jp", "de") else 0), W=W, H=room * .92))
+                else:
+                    op = dict(part="fusebox", take=take, at=tuple(base), yaw=90 if along_z else 0, args=dict(L=L - .02, W=W, H=room * .92))
             if not any(o["part"] == op["part"] and np.linalg.norm(np.subtract(o["at"], op["at"])) < .02 for o in ops):
                 ops.append(op)                              # (some packs carry a second copy of a piece: one part each)
     return ops
@@ -221,6 +235,30 @@ def fit(slug, src, parts_path, dst):
                             g = hood_gap(new, hood)
                             if g is None or g >= .008: break
                             op["args"]["H"] += g - .008; op["args"]["duct_at"] = tuple(np.add(op["args"]["duct_at"], (0, 0, g - .008))); new = place(op)
+        if "cut" in op:
+            # Everything of the car's red lead over and round the new battery (its old loop onto the stand-in's post)
+            # goes; the lead now ends where it reaches the battery, and the new cable runs from the boot to that end.
+            c, rad = op["cut"]; c = np.asarray(c)
+            sol = [x for x in new if x["name"] == "b2_case"]
+            lo_b = sol[0]["P"].min(0) - (.035, .01, .035); hi_b = sol[0]["P"].max(0) + (.035, .16, .035)
+            inreg = np.all((P > lo_b) & (P < hi_b), 1)
+            redt = (C[T].mean(1)[:, 0] > .45) & (C[T].mean(1)[:, 1] < .25)
+            near_pcs = np.unique(tl[keep & redt & (np.linalg.norm(P[T].mean(1) - c, axis=1) < rad)])
+            cut_t = keep & redt & np.isin(tl, near_pcs) & inreg[T].all(1)
+            if cut_t.any():
+                keep &= ~cut_t; kv = np.unique(T[keep].ravel())
+                shared = np.intersect1d(np.unique(T[cut_t].ravel()), np.unique(T[keep & np.isin(tl, near_pcs)].ravel()))
+                if len(shared):
+                    # the open ends (welded groups of shared points): the one nearest the old end is where it is joined
+                    g = np.round(P[shared] / .03).astype(int); _, gi = np.unique(g, axis=0, return_inverse=True); gi = gi.ravel()
+                    # (the open end that carries on into the longest stretch of lead that is left: the real run, not a stub)
+                    rest = keep & np.isin(tl, near_pcs); RT = T[rest]; lab = welded(P, RT); size = np.bincount(lab)
+                    vlab = np.full(len(P), -1); vlab[RT[:, 0]] = lab; vlab[RT[:, 1]] = lab; vlab[RT[:, 2]] = lab
+                    best_k = max(range(gi.max() + 1), key=lambda k: max(size[vlab[shared[gi == k]]].max() if (vlab[shared[gi == k]] >= 0).any() else 0, 0))
+                    e = P[shared[gi == best_k]].mean(0)
+                    op["args"]["pos_lead"] = tuple(to_lib(e, op["yaw"], op["at"], op.get("mirror", False))[0])
+                    op["args"]["pos_cable"] = True
+                    new = place(op)
         for c, rad, d in op.get("bend", ()):               # a kept cable or hose end brought onto its new fitting
             ax = np.asarray(d) == 0                         # distance measured square to the move, so a cable's cross-section moves as one
             if not ax.any(): ax = ~ax
