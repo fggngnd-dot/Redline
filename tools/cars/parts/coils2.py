@@ -50,11 +50,11 @@ def cop_row(plugs, loom_side, style='jp', drop=None, rgb=None, loom_off=None):
     on) and no second loom is laid."""
     P = [Vector(p) for p in plugs]; side = Vector((loom_side[0], loom_side[1], 0)).normalized()
     along = (P[-1] - P[0]); along.z = 0; along = along.normalized() if along.length > 1e-6 else side.cross(Vector((0, 0, 1)))
-    st = dict(jp=dict(head=(.030, .040, .022), r=.004, body=(.055, .055, .06), conn=(.42, .43, .44), loom=.0068),
+    st = dict(jp=dict(head=(.030, .040, .022), r=.004, body=(.055, .055, .06), conn=(.30, .31, .32), loom=.0068),
               us=dict(head=(.044, .044, .028), r=.002, body=(.05, .05, .052), conn=(.06, .06, .065), loom=.0078),
               de=dict(head=(.028, .056, .020), r=.003, body=(.08, .08, .085), conn=(.30, .34, .40), loom=.0085))[style]
     body = mat('cop_body', rgb or st['body'], 0, .42); conn = mat('cop_conn', st['conn'], 0, .55)
-    tabm = mat('cop_tab', (.80, .52, .12) if style != 'us' else (.55, .12, .10), 0, .5)
+    tabm = mat('cop_tab', {'jp': (.34, .31, .26), 'us': (.30, .085, .07), 'de': (.24, .28, .31)}[style], 0, .78)   # (matte locking tabs: bright ones read as lit in the bay)
     boot = mat('cop_boot', (.10, .10, .11), 0, .75); bolt = mat('cop_bolt', (.58, .59, .60), .9, .3)
     loom = mat('cop_loom', (.025, .025, .027), 0, .85); tape = mat('cop_tape', (.04, .04, .045), 0, .35)
     clip = mat('cop_clip', (.10, .10, .11), 0, .6)

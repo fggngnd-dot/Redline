@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -204,13 +204,14 @@ def coil_banks(P, C, T, tl, engine):
         else: dirv[o] = np.sign(b["line"] - (ex if o == 0 else ez)) or -1                 # away from the engine's middle
         b["side"] = dirv
         # a filler cap standing on a plug spot (bright handle on a dark cap) moves off the plug line, beside it
-        bright = (col.max(1) > .45) & (s.max(1) < .12)
+        bright = (col.max(1) > .45) & (col.max(1) - col.min(1) > .25) & (s.max(1) < .12)   # (a coloured handle, not pale lettering)
         b["move"] = []
         for q in b["pts"]:
             on = bright & np.all(np.abs(c[:, [0, 2]] - q[[0, 2]]) < .03, 1) & (lo[:, 1] > q[1] - .01)
             if on.any():
                 cc = c[on].mean(0); grp = np.all(np.abs(c[:, [0, 2]] - cc[[0, 2]]) < .045, 1) & (lo[:, 1] > q[1] - .012) & (s.max(1) < .09)
-                grp &= ~np.isin(np.arange(n), list(take)); b["move"] += np.nonzero(grp)[0].tolist()
+                grp &= ~np.isin(np.arange(n), list(take)) & ~((col.min(1) > .5) & (col.max(1) - col.min(1) < .1))
+                b["move"] += np.nonzero(grp)[0].tolist()
         # the car's own engine loom, if one runs along the bank close by: the coils plug into it
         ax, line = b["ax"], b["line"]; pa = b["pts"][:, ax]; top = b["pts"][:, 1].max() + .03
         long_ = (col.max(1) < .12) & (lo[:, ax] < pa.min() + .03) & (hi[:, ax] > pa.max() - .03) & (s[:, o] < .04) & (s[:, o] > .008) & (s[:, 1] > .5 * s[:, o]) & (s[:, 1] < 2.2 * s[:, o]) & (np.abs(c[:, 1] - top) < .045)
@@ -219,6 +220,40 @@ def coil_banks(P, C, T, tl, engine):
             k = np.nonzero(ok)[0][np.argmin(np.abs(acr[ok]))]; b["side"] = np.zeros(3); b["side"][o] = np.sign(acr[k])
             b["loom_off"] = float(abs(acr[k])); b["loom_y"] = float(c[k, 1])
     return sorted(take), banks
+
+def slat_rings(P, C, T, tl, keep):
+    """Rings of box slats standing in for a belt round a pulley (the handed-over kit's drive: 12-triangle boxes laid
+    round a circle). Returns [(centre, axis, r, width, gone_mask)]: the slats and the pieces inside the ring go."""
+    n = tl.max() + 1; lo = np.full((n, 3), 9.); hi = np.full((n, 3), -9.)
+    np.minimum.at(lo, tl, P[T].min(1)); np.maximum.at(hi, tl, P[T].max(1)); s = hi - lo; c = (lo + hi) / 2
+    cnt = np.bincount(tl, minlength=n); alive = np.bincount(tl, weights=keep.astype(float), minlength=n) == cnt
+    sl = np.where((cnt == 12) & alive & (s.max(1) > .03) & (s.max(1) < .14) & (np.sort(s, 1)[:, 1] < .02) & (np.abs(c[:, 0]) < .8))[0]
+    if len(sl) < 8: return []
+    from scipy.sparse.csgraph import connected_components as cc_
+    from scipy.spatial import cKDTree
+    pr = cKDTree(c[sl]).query_pairs(.04, output_type="ndarray")
+    _, lab = cc_(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(sl), len(sl))), directed=False)
+    out = []
+    for g in np.unique(lab):
+        ids = sl[lab == g]
+        if len(ids) < 8: continue
+        Q = c[ids]; m = Q.mean(0); ev, evec = np.linalg.eigh(np.cov((Q - m).T)); ax = evec[:, 0]
+        if ev[0] > .1 * ev[1] or ev[1] < .3 * ev[2]: continue                        # a flat round ring only
+        d = Q - m; d -= np.outer(d @ ax, ax); rr = np.linalg.norm(d, axis=1)
+        if rr.std() > .12 * rr.mean(): continue
+        thick = np.median(np.sort(s[ids], 1)[:, 0]); r = float(rr.mean() - thick / 2)
+        width = float(np.median(np.abs(s[ids] @ np.abs(ax))))
+        # the pulley inside the ring: pieces wholly within the ring's cylinder (a little wider than the belt)
+        rel = lambda X: (X - m) @ ax
+        inner = [i for i in np.where(alive & (cnt > 12) & (s.max(1) < 2 * r + .03))[0]
+                 if np.linalg.norm(np.cross(c[i] - m, ax)) < .012 and abs(rel(c[i])) < width]
+        ids2 = list(ids) + inner
+        w_all = width
+        for i in inner:
+            V = P[T[tl == i]].reshape(-1, 3); t = rel(V); w_all = max(w_all, 2 * float(np.abs(t).max()))
+        gone = np.isin(tl, ids2)
+        out.append((m, ax, r, min(w_all, width + .04), width, gone))
+    return out
 
 def hose_ends(P, C, T, tl, engine, keep):
     """Ends of the car's own hoses where they push onto a neck or pipe: dark tube pieces (1.6-6 cm across) whose two
@@ -232,6 +267,7 @@ def hose_ends(P, C, T, tl, engine, keep):
     ex, ey, ez = engine
     cand = (col.max(1) < .12) & (s.max(1) > .12) & (s.max(1) < .9) & (cnt > 60) & (np.abs(c[:, 0]) < .8) & (c[:, 1] > ey - .25) & (np.abs(c[:, 2] - ez) < .9)
     other = np.unique(WT[keep].ravel()); out = []
+    tl_of_w = dict(zip(WT[:, 0].tolist(), tl.tolist()))
     redc = P[T].mean(1)[(C[T].mean(1)[:, 0] > .45) & (C[T].mean(1)[:, 1] < .25)]   # (a part a red cable runs to is electric: a starter, not a hose)
     cand &= np.array([not (len(redc) and np.any(np.all((redc > lo[k] - .02) & (redc < hi[k] + .02), 1))) for k in range(n)])
     for k in np.nonzero(cand)[0]:
@@ -245,13 +281,20 @@ def hose_ends(P, C, T, tl, engine, keep):
         mine = np.isin(other, vs); oth = Pw[other[~mine]]
         for dd in (dA, dB):
             e1 = V[(dd >= 0) & (dd < .02)]; e2 = V[(dd >= .02) & (dd < .045)]
-            if len(e1) < 6 or len(e2) < 6: continue
+            if len(e1) < 3 or len(e2) < 5: continue          # (coarse hoses have only a ring or two of points near the end)
             ce = e1.mean(0); ax = e2.mean(0) - ce; L = np.linalg.norm(ax)
             if L < 1e-4: continue
             ax /= L; X = e2 - e2.mean(0); rr = np.linalg.norm(X - np.outer(X @ ax, ax), axis=1)
             r = float(np.median(rr))
-            if not (.008 < r < .03) or rr.std() > .35 * r: continue
-            at = ce + ax * .012
+            if not (.013 < r < .03) or rr.std() > .35 * r: continue
+            # the end may sit buried in the neck's tank or housing: the clamp goes just past where the hose comes out of it
+            j = int(np.argmin(np.linalg.norm(oth - ce, axis=1))); pid = tl_of_w.get(int(other[~mine][j]), -1)
+            t = .012
+            if pid >= 0:
+                for t_ in np.arange(0, .09, .004):
+                    q_ = ce + ax * t_
+                    if not np.all((q_ > lo[pid] - .003) & (q_ < hi[pid] + .003)): t = t_ + .009; break
+            at = ce + ax * t
             if abs(at[0]) > .6 or not (ey - .2 < at[1] < ey + .5) or abs(at[2] - ez) > .8: continue   # (in the bay only)
             near = np.linalg.norm(oth - ce, axis=1) < r + .012
             if near.sum() < 4: continue                     # an end in the air (or into the hood): no clamp
@@ -314,6 +357,18 @@ def fit(slug, src, parts_path, dst):
             if op["at"] != best[1]: op["at"] = best[1]; new = place(op)
             if "bend" in op and tuple(base) != tuple(op["at"]):
                 sh = np.asarray(op["at"]) - base; op["bend"] = [(c, r, tuple(np.asarray(d) + sh)) for c, r, d in op["bend"]]
+        if op["part"] == "fusebox2" and added:
+            # the B+ stud and its cap must not sit over a part fitted before it (it came out on the air box's edge):
+            # turned end for end, the stud is at the far end
+            def cap_hits(nw):
+                cp = np.concatenate([x["P"] for x in nw if x["name"] in ("fb2_cap", "fb2_stud")])
+                A_ = np.concatenate([x["P"] for x in added]); lo_, hi_ = cp.min(0) - .006, cp.max(0) + .006
+                return bool(np.all((A_ > lo_) & (A_ < hi_), 1).any()) or any(
+                    np.all(cp.min(0)[[0, 2]] < x["P"].max(0)[[0, 2]] + .01) and np.all(cp.max(0)[[0, 2]] > x["P"].min(0)[[0, 2]] - .01) for x in added if x["name"].startswith("ab2_"))   # (over it from above counts too)
+            if cap_hits(new):
+                op["yaw"] = (op["yaw"] + 180) % 360; new2 = place(op)
+                if cap_hits(new2): op["yaw"] = (op["yaw"] + 180) % 360
+                else: new = new2
         if op["part"] == "airbox2" and "duct_at" not in op["args"]:
             # The car's own intake duct runs into the box: find where it enters (the biggest kept piece inside it) and
             # give it a collar, its hose clamp and a plug-in MAF sensor there.
@@ -344,6 +399,10 @@ def fit(slug, src, parts_path, dst):
             redt = (C[T].mean(1)[:, 0] > .45) & (C[T].mean(1)[:, 1] < .25)
             near_pcs = np.unique(tl[keep & redt & (np.linalg.norm(P[T].mean(1) - c, axis=1) < rad)])
             cut_t = keep & redt & np.isin(tl, near_pcs) & inreg[T].all(1)
+            # (the car's own red lead takes the new cable's satin rubber red, so the two read as one insulated cable)
+            lv = np.unique(T[keep & redt & np.isin(tl, near_pcs)].ravel()); C = C.copy()
+            hh = np.sin(P[lv] @ np.array([61.3, 47.9, 83.1])) * .5 + np.sin(P[lv] @ np.array([-23.7, 91.1, 37.3])) * .5
+            C[lv] = np.array([.32, .045, .036]) * (.90 + .10 * hh)[:, None]
             if cut_t.any():
                 keep &= ~cut_t; kv = np.unique(T[keep].ravel())
                 shared = np.intersect1d(np.unique(T[cut_t].ravel()), np.unique(T[keep & np.isin(tl, near_pcs)].ravel()))
@@ -384,6 +443,41 @@ def fit(slug, src, parts_path, dst):
             for b in banks:                              # (filler caps off the plug line: 7 cm to the side away from the loom)
                 if b["move"]:
                     vm = np.unique(T[np.isin(tl, b["move"])].ravel()); P = P.copy(); P[vm] -= b["side"] * .07
+            # the cam cover's raised lettering, where the new coils stand on it: set between two coils (scaled to the
+            # gap, as the makers letter it between the plug wells), or moved across off the row when no gap is wide enough
+            HEAD = dict(jp=(.030, .040), us=(.044, .044), de=(.028, .056))[mk["coils"]]
+            n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
+            np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); cn_ = np.bincount(tl, minlength=n_)
+            co_ = np.zeros((n_, 3)); np.add.at(co_, tl, C[T].mean(1)); co_ /= np.maximum(cn_, 1)[:, None]; cc_ = (lo_ + hi_) / 2
+            for b in banks:
+                ax, o = b["ax"], b["other"]; pa = np.sort(b["pts"][:, ax]); base = b["pts"][:, 1].min()
+                let = (co_.min(1) > .5) & ((hi_ - lo_).max(1) < .06) & (lo_[:, 1] > base - .012) & (hi_[:, 1] < base + .03) & \
+                      (np.abs(cc_[:, o] - b["line"]) < .08) & (cc_[:, ax] > pa[0] - .06) & (cc_[:, ax] < pa[-1] + .06) & ~np.isin(np.arange(n_), take)
+                if not let.any(): continue
+                # (a word: the biggest cluster of letters 1.2 cm apart or less, not a lone bolt head)
+                ks = np.nonzero(let)[0]; grp_ = list(range(len(ks)))
+                def root(i):
+                    while grp_[i] != i: i = grp_[i]
+                    return i
+                for i in range(len(ks)):
+                    for j in range(i):
+                        if np.all(lo_[ks[i]] < hi_[ks[j]] + .012) and np.all(lo_[ks[j]] < hi_[ks[i]] + .012): grp_[root(i)] = root(j)
+                rs = np.array([root(i) for i in range(len(ks))]); big = np.bincount(rs).argmax()
+                if (rs == big).sum() < 3: continue
+                vl = np.unique(T[np.isin(tl, ks[rs == big])].ravel()); g0, g1 = P[vl].min(0), P[vl].max(0)
+                ha, hc = HEAD[0] / 2 + .006, HEAD[1] / 2 + .03
+                hit = any(g0[ax] < q + ha and g1[ax] > q - ha for q in pa) and g0[o] < b["line"] + hc and g1[o] > b["line"] - hc
+                if not hit: continue
+                mid = (g0 + g1) / 2; gaps = [((a + c) / 2, c - a - 2 * ha) for a, c in zip(pa, pa[1:])]
+                gc, gw = min(gaps, key=lambda t: abs(t[0] - mid[ax]))
+                P = P.copy()
+                if gw > .04:
+                    f = min(1.0, (gw - .008) / max(g1[ax] - g0[ax], 1e-3)); d = P[vl] - mid
+                    d[:, ax] *= f; d[:, o] *= f; P[vl] = mid + d; P[vl, ax] += gc - mid[ax]
+                    b["letters"] = dict(moved="between coils", scale=round(f, 2))
+                else:
+                    sh = -b["side"][o] * ((b["line"] - b["side"][o] * (hc - .02)) * 0 + (hc - .012 + (g1[o] - g0[o]) / 2) - (mid[o] - b["line"]) * -b["side"][o])
+                    P[vl, o] += sh; b["letters"] = dict(moved="across", by=round(float(sh), 3))
             gone = keep & np.isin(tl, take); uv = U[np.unique(T[gone].ravel())]; cuv = tuple(np.median(uv, 0)) if len(uv) else (0.0, -1.0)
             keep &= ~gone; kv = np.unique(T[keep].ravel())
             clear()
@@ -398,8 +492,24 @@ def fit(slug, src, parts_path, dst):
                 p_, n_, t_, col, metal = arrays(ob)
                 new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=cuv))
             added += new; hit = clash(new, P[kv])
-            report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off")) for b in banks],
+            report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off"), letters=b.get("letters")) for b in banks],
                                took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
+    if mk and not os.environ.get("FIT_NO_PULLEYS"):
+        rings = slat_rings(P, C, T, tl, keep)
+        if rings:
+            clear(); cuv = (0.0, -1.0)
+            for m_, ax_, r_, w_, wb_, gone_ in rings:
+                keep &= ~gone_
+                out_ = m_ - (np.asarray(eng) if eng else np.zeros(3)); out_[1] = 0
+                if np.dot(ax_, out_) > 0: ax_ = -ax_                          # the shaft points into the engine: the face looks out
+                style = "crank" if r_ > .055 else "plain"
+                _pul.drum(tuple(to_lib(m_, 0, (0, 0, 0))[0]), tuple(to_lib(np.atleast_2d(ax_), 0, (0, 0, 0))[0]), r_, w_, min(.021, wb_), style)
+            new = []
+            for ob in list(bpy.data.objects):
+                p_, n_, t_, col, metal = arrays(ob)
+                new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=cuv))
+            added += new
+            report.append(dict(part="pulleys2", n=len(rings), at=[np.round(x[0], 3).tolist() for x in rings], r=[round(x[2], 3) for x in rings], w=[round(x[3], 3) for x in rings], tris=int(sum(len(x["T"]) for x in new))))
     if mk and eng and not os.environ.get("FIT_NO_CLAMPS"):
         ends = hose_ends(P, C, T, tl, eng, keep)
         if ends:
@@ -414,7 +524,13 @@ def fit(slug, src, parts_path, dst):
             report.append(dict(part="clamps2", kind=kind, n=len(ends), at=[np.round(a, 3).tolist() for a, _, _ in ends], tris=int(sum(len(x["T"]) for x in new))))
     body = Part("body"); body.ch.append((P, N, C, M.astype(np.int32), U, T[keep]))
     for x in added:
-        q = x["P"]; body.raw(q, x["N"], x["T"], look(METAL if x["metal"] else PLAIN, x["col"]), np.tile(x["col"], (len(q), 1)), np.tile(x["uv"], (len(q), 1)))
+        q = x["P"]; cc = np.tile(x["col"], (len(q), 1))
+        if any(k in x["name"] for k in ("cable", "feed", "loom", "branches", "wire", "boot")):
+            # satin rubber with wear: a slow mottle along the run, and the upper faces a little dusty and rubbed paler
+            h = np.sin(q @ np.array([61.3, 47.9, 83.1])) * .5 + np.sin(q @ np.array([-23.7, 91.1, 37.3])) * .5
+            up = np.clip(x["N"][:, 1], 0, 1)
+            cc = cc * (.90 + .10 * h)[:, None]; cc = cc + (np.array([.16, .14, .12]) - cc) * (.10 * up ** 2)[:, None]
+        body.raw(q, x["N"], x["T"], look(METAL if x["metal"] else PLAIN, x["col"]), cc, np.tile(x["uv"], (len(q), 1)))
     out = {}
     for name, (p, n, c, m, u, t) in meshes.items():
         if name == "body": out[name] = body; continue
