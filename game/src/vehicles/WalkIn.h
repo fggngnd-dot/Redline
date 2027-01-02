@@ -52,6 +52,8 @@ struct WalkInPlan {
                                   // stoops through it; 0 = room
     std::vector<float> decks;     // floors over the main one (a double-decker's top deck)
     std::vector<glm::vec3> stairs; // the way up to them, foot to top (the line up the middle of the treads)
+    std::vector<glm::vec3> ladder; // the way up to its door from the ground, where that's a ladder up its side (a land
+                                   // fortress's stern): foot (outside, at `outside`) to top (inside, by the door)
     std::vector<std::string> doorPieces;        // its piece, when that isn't already worked by the slot (a coach's door on the
                                   // boot's control, a pickup camper's back door): handed over to the slot
     glm::vec3 doorLo{0.0f}, doorHi{0.0f}; // the doorway (the shut door's own box)

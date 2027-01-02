@@ -1,0 +1,16 @@
+# ardent-portage: tools/cars/walkin.py (car frame, metres)
+box -1.195 0.190 -2.298 1.195 1.792 -0.322
+floor 0.440
+low
+door 3 0.061 0.598 -2.319 0.690 1.633 -2.111
+doorpiece ramp_door
+ramp 0.376 0.000 -2.927 0.376 0.571 -2.071 0.629
+duck
+outside 0.376 0 -3.327
+nowheel
+sit left_1 0.615 1.030 -1.702 -90
+sit left_2 0.615 1.030 -1.237 -90
+sit left_3 0.615 1.030 -0.772 -90
+sit right_1 -0.615 1.030 -1.702 90
+sit right_2 -0.615 1.030 -1.237 90
+sit right_3 -0.615 1.030 -0.772 90
