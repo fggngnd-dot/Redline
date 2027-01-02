@@ -873,9 +873,11 @@ void Vehicle::updateTyres(float dt)
             const int carrying = (upOut ? 1 : 0) + (upIn ? 1 : 0);
             const float per = carrying ? m_loadSmooth[size_t(i)] / float(carrying) : 0.0f;
             const float over = per / std::max(m_rating[size_t(i)], 1.0f);
-            const float fast = std::clamp(roll / 15.0f, 0.2f, 1.5f);
+            const float fast = std::clamp(roll / 15.0f, 0.0f, 1.5f); // (standing, it doesn't flex: no heat)
             if (carrying && over > 1.2f && ws.onGround)
-                m_overload[size_t(i)] += dt * (over - 1.2f) * 1.0f * fast;
+                // (Slowly a little past it, a shot tyre's partner: seconds. Twice its rating, a rolling truck's outside
+                // tyres: its sidewall folds and it goes in a third of a second.)
+                m_overload[size_t(i)] += dt * (over - 1.2f) * (0.6f + 3.0f * (over - 1.2f)) * fast;
             else
                 m_overload[size_t(i)] = std::max(0.0f, m_overload[size_t(i)] - dt * 0.05f);
             if (m_overload[size_t(i)] >= 1.0f && !m_bulletproof) {

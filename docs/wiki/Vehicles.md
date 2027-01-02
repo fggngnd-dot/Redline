@@ -173,6 +173,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lock from 90 km/h never does. `RedlineTyreChecks` checks the eighteen-wheeler, the tandems' load share, a shot
   inner tyre and driving off on seventeen. `REDLINE_FOUR_WHEELS=1` puts every vehicle back on four single tyres,
   to compare.
+- **Weight and rollovers.** Every vehicle carries its real centre of mass (`center_of_mass_height` in the handling
+  file): a school bus about 1.1 m up, a garbage truck 1.3, a pumper 1.35, a box van or an ambulance 0.9-1.0, a car
+  about 0.5. How easily it tips is how that compares with half its track (its static stability: a car's is about 1.5,
+  a top-heavy truck's under 0.85). Thrown left then right at 90 km/h, a top-heavy one tips up on two wheels and its
+  outside tyres, carrying twice their rating, burst; a loaded semi on full lock at 80 km/h rolls right over; a car
+  slides instead. Overloaded tyres only heat while they roll (a parked one holds), slowly a little past their rating
+  and in a fraction of a second at twice it. `RedlineTyreChecks` ("Left then right at 90 km/h") drives the top-heavy
+  ones and four cars through it; `RedlineDrivingChecks` lets top-heavy vehicles lift their inside wheels in its
+  60 km/h corner.
   Each truck's working parts move on its **job controls** (`Car::work`, stepped in `CarSystem::stepWork`;
   a crew or a mission sets one by name in `Car::jobs`):
   - **Hooking up a trailer**: back the tractor straight under a standing trailer (within about 20 degrees

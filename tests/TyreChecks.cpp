@@ -7,6 +7,7 @@
 
 #include "../game/src/CarModels.h"
 #include "../game/src/Cars.h"
+#include "../game/src/vehicles/Handling.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -17,7 +18,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -42,6 +47,14 @@ const std::vector<CarModelData>& models()
         std::vector<CarModelData> m;
         for (const CarDesign& d : carCatalogue())
             m.push_back(buildCarModel(d));
+        fitBuiltInTyres(m);
+        // As the game drives them: with the handling file's values (weights, centres of mass).
+        if (const std::string path = handlingPath(); !path.empty()) {
+            std::ifstream f(path, std::ios::binary);
+            std::stringstream ss;
+            ss << f.rdbuf();
+            applyHandling(ss.str(), m);
+        }
         return m;
     }();
     return all;
@@ -113,8 +126,13 @@ int main()
             yard.step(car, in);
         in.steer = 1.0f;
         in.throttle = 0.6f;
-        for (int i = 0; i < 60 * 10; ++i)
+        float carRoll = 0.0f;
+        for (int i = 0; i < 60 * 10; ++i) {
             yard.step(car, in);
+            const glm::vec3 up = car->current.rotation * glm::vec3(0, 1, 0);
+            carRoll = std::max(carRoll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+        }
+        check(carRoll < 20.0f, named(0) + ": and stays on its wheels (most roll, degrees)", carRoll);
         check(!anyBurst(v), named(0) + ": ten seconds on full lock from 90 km/h bursts no tyre", anyBurst(v) ? 1.0 : 0.0);
     }
 
@@ -126,6 +144,9 @@ int main()
         Car* car = yard.cars->spawn(0, 1, {0.0f, 0.05f, 0.0f}, 0.0f);
         car->controls.setRunning(true);
         DriverInput in;
+        for (int i = 0; i < 60 * 3; ++i)
+            yard.step(car, in);
+        check(!anyBurst(*car->vehicle), named(0) + " on tyres rated for a third of its weight: standing, they hold", anyBurst(*car->vehicle) ? 1.0 : 0.0);
         in.throttle = 0.5f;
         float at = -1.0f;
         for (int i = 0; i < 60 * 30 && at < 0.0f; ++i) {
@@ -133,7 +154,7 @@ int main()
             if (anyBurst(*car->vehicle))
                 at = float(i) * kStep;
         }
-        check(at > 1.0f && at < 30.0f, named(0) + " on tyres rated for a third of its weight: one bursts once it's rolling (s)", at);
+        check(at > 0.0f && at < 30.0f, named(0) + ": driven off on them, one bursts (s)", at);
     }
 
     for (size_t t : tractors) {
@@ -202,6 +223,99 @@ int main()
         check(kmh > 40.0f, name + ": pulls away on 17 tyres (km/h after 30 s)", kmh);
         const float drift = std::abs(tractor->current.position.x);
         check(drift < 8.0f, name + ": and runs straight (m off the line)", drift);
+    }
+
+    // --- Weight: a loaded rig thrown into a fast turn leans onto its outside tyres, bursts one, and rolls ---
+    for (size_t t : tractors) {
+        if (only && named(t).find(only) == std::string::npos)
+            continue;
+        const std::string name = named(t) + " + " + named(trailers[0]) + " loaded";
+        std::printf("\n%s, full lock at 80 km/h\n", name.c_str());
+        Yard yard;
+        Car* tractor = yard.cars->spawnRig(int(t), int(trailers[0]), 1, {0.0f, 0.05f, -1200.0f}, 0.0f);
+        Car* trailer = yard.cars->coupledTo(*tractor);
+        if (!trailer)
+            continue;
+        tractor->controls.setRunning(true);
+        DriverInput in;
+        in.throttle = 1.0f;
+        for (int i = 0; i < 60 * 120 && tractor->vehicle->state().forwardSpeed < 80.0f / 3.6f; ++i)
+            yard.step(tractor, in);
+        const float kmh = tractor->vehicle->state().forwardSpeed * 3.6f;
+        in.steer = 1.0f;
+        in.throttle = 0.3f;
+        float roll = 0.0f, burstAt = -1.0f;
+        for (int i = 0; i < 60 * 12; ++i) {
+            yard.step(tractor, in);
+            const glm::vec3 up = trailer->current.rotation * glm::vec3(0, 1, 0);
+            roll = std::max(roll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+            if (burstAt < 0.0f && (anyBurst(*trailer->vehicle) || anyBurst(*tractor->vehicle)))
+                burstAt = float(i) * kStep;
+        }
+        std::printf("    from %.0f km/h: rolled to %.0f deg, first tyre gone after %.1f s\n", double(kmh), double(roll), double(burstAt));
+        check(roll > 60.0f, name + ": full lock at 80 km/h rolls it (degrees)", roll);
+        check(burstAt > 0.0f, name + ": and a tyre it leaned on burst (s)", burstAt);
+    }
+
+    // --- Weight: thrown left then right at 90 km/h, a top-heavy vehicle (its centre of mass higher than half its
+    // track: a bus, a box van, a garbage truck, an ambulance) tips up on two wheels and bursts a tyre it leans on;
+    // a car (or anything low and wide) stays on its wheels ---
+    std::printf("\nLeft then right at 90 km/h\n");
+    int lowChecked = 0;
+    for (size_t m = 0; m < cat.size(); ++m) {
+        const auto& ps = md[m].physics;
+        if (ps.trailer || cat[m].hidden || md[m].coupling.z != 0.0f || ps.mass < 500.0f || ps.tracked || cat[m].slug == "reserved" ||
+            ps.governedSpeed > 0.0f && ps.governedSpeed < 25.0f)
+            continue;
+        if (only && named(m).find(only) == std::string::npos)
+            continue;
+        const float stability = (ps.frontTrack + ps.rearTrack) * 0.25f / std::max(ps.centerOfMassHeight, 0.1f);
+        const bool topHeavy = stability < 0.95f, low = stability > 1.3f;
+        // (Under 0.85 it tips however it's driven; between that and 1, whether it does depends on how hard its front
+        // tyres can turn it before they slide: a step van or a motorhome, nose-heavy, pushes on instead.)
+        const bool veryTopHeavy = stability < 0.85f;
+        if (!topHeavy && !(low && lowChecked < 4))
+            continue;
+        lowChecked += low ? 1 : 0;
+        Yard yard;
+        Car* car = yard.cars->spawn(int(m), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
+        if (!car || !car->vehicle)
+            continue;
+        car->controls.setRunning(true);
+        const Vehicle& v = *car->vehicle;
+        DriverInput in;
+        in.throttle = 1.0f;
+        for (int i = 0; i < 60 * 40 && v.state().forwardSpeed < 90.0f / 3.6f; ++i)
+            yard.step(car, in);
+        const float kmh = v.state().forwardSpeed * 3.6f;
+        in.throttle = 0.3f;
+        float roll = 0.0f, g = 0.0f, mostG = 0.0f;
+        int lifted = 0;
+        glm::vec3 lastV = v.state().velocity;
+        for (int i = 0; i < 60 * 6; ++i) {
+            in.steer = i < 45 ? -1.0f : 1.0f;
+            yard.step(car, in);
+            // (Its sideways g, from how fast its path turns, over a fifth of a second.)
+            const glm::vec3 vel = v.state().velocity, fv{vel.x, 0.0f, vel.z}, fl{lastV.x, 0.0f, lastV.z};
+            if (glm::length(fv) > 2.0f && glm::length(fl) > 2.0f) {
+                const float turned = std::acos(std::clamp(glm::dot(glm::normalize(fv), glm::normalize(fl)), -1.0f, 1.0f));
+                g += (glm::length(fv) * turned / kStep / 9.81f - g) * (kStep / 0.2f);
+                mostG = std::max(mostG, g);
+            }
+            lastV = vel;
+            int off = 0;
+            for (int w = 0; w < v.wheelCount(); ++w)
+                off += v.wheels()[size_t(w)].onGround ? 0 : 1;
+            lifted = std::max(lifted, off);
+            const glm::vec3 up = car->current.rotation * glm::vec3(0, 1, 0);
+            roll = std::max(roll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+        }
+        std::printf("    %-40s stability %.2f (centre of mass %.2f m): from %.0f km/h, %.2f g, %d wheels up, leaned %.0f deg%s\n", named(m).c_str(),
+                    double(stability), double(ps.centerOfMassHeight), double(kmh), double(mostG), lifted, double(roll), anyBurst(v) ? ", a tyre burst" : "");
+        if (veryTopHeavy)
+            check(lifted >= 2, named(m) + ": top-heavy, it tips up on two wheels (wheels up)", lifted);
+        else if (low)
+            check(lifted < 2 && roll < 15.0f, named(m) + ": low and wide, it stays on its wheels (degrees)", roll); // (one light wheel may skip)
     }
 
     if (g_failures)

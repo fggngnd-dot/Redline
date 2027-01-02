@@ -581,14 +581,20 @@ int main()
                             double(glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f)))), double(r.car->wheels()[0].suspension),
                             double(r.car->wheels()[1].suspension), double(r.car->wheels()[2].suspension), double(r.car->wheels()[3].suspension));
             }
-            if (!laden) // (a laden truck's load is high: it lifts its inside wheels in this turn, as a real one would)
+            // (A laden truck's load is high: it lifts its inside wheels in this turn, as a real one would. So does a
+            // top-heavy one, its centre of mass higher than half its track (static stability under 1: a bus, a box
+            // van, a garbage truck, an ambulance): on this lock at 60 km/h it tips up and goes over onto its side, as a
+            // real one would, so what it holds sliding along on its side isn't its grip.)
+            const float stability = (s.frontTrack + s.rearTrack) * 0.25f / std::max(s.centerOfMassHeight, 0.1f);
+            const bool topHeavy = stability < 1.0f;
+            if (!laden && !topHeavy)
                 check(minWheels >= 3, name + ": corners without lifting off", minWheels);
             // A road tyre tops out around 1.3 g; downforce presses it harder with speed, so a winged car may
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
             // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
             const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
-            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : topHeavy ? -1.0f : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
