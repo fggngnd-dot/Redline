@@ -178,10 +178,10 @@ void HoverDrive::step(redline::physics::PhysicsWorld& physics, const World& worl
     bi.SetAngularVelocity(body, toJolt(w + change));
 }
 
-std::array<redline::physics::WheelState, 4> HoverDrive::foldWheels(const std::array<redline::physics::WheelState, 4>& wheels,
+redline::physics::WheelStates HoverDrive::foldWheels(const redline::physics::WheelStates& wheels,
                                                                    const glm::quat& body) const
 {
-    std::array<redline::physics::WheelState, 4> out = wheels;
+    redline::physics::WheelStates out = wheels;
     if (m_fold <= 0.0f)
         return out;
     const FoldPose pose = foldPose(m_fold);

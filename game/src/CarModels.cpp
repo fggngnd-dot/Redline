@@ -5366,6 +5366,7 @@ CarModelData buildTrailerModel(const CarDesign& d, bool lazyPacks)
     ps.wheelRadius = d.wheelRadius;
     ps.wheelWidth = d.tyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f;
+    ps.frontDuals = ps.rearDuals = d.duals; // (its two pairs are the tandem's axles: twin tyres on both)
 
     out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
     out.duals = d.duals;
@@ -5568,6 +5569,13 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     ps.rearWheelRadius = d.rearWheelRadius;
     ps.rearWheelWidth = d.rearTyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
+    // Every real tyre (vehicle tyres, 01-02): a tractor's drive tandem as its two axles, twin tyres as a dual pair each.
+    if (d.tandemSpread > 0.0f && ps.rearAxles < 2) {
+        ps.rearAxles = 2;
+        ps.rearAxleSpread = d.tandemSpread;
+    }
+    if (d.duals)
+        ps.rearDuals = true;
 
     if (d.drawbar) {
         out.drawbar = true;
@@ -5586,9 +5594,9 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.tyre = "semi";
         out.tractor = true;
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
-        out.tandemSpread = d.tandemSpread;
         out.duals = d.duals;
     }
+    out.tandemSpread = d.tandemSpread; // (any truck's: drawn at each of the physics tandem's own wheels)
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;

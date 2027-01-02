@@ -55,6 +55,18 @@ struct VehicleSettings {
     float wheelWidth = 0.22f;
     float rearWheelRadius = 0.0f, rearWheelWidth = 0.0f; // staggered rear wheels; 0 = the same as the front
     float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
+    // More axles than two (vehicle tyres, 01-02): the rear pair stands for a group of this many axles, centred where
+    // the rear axle is and rearAxleSpread apart (a tractor's drive tandem, a tridem trailer, a bus's tag axle). Each
+    // axle is a real pair of wheels with its own springs, grip, load and tyres: wheels 2 and 3 are the group's front
+    // axle, 4 and 5 the next, 6 and 7 the last (Vehicle::wheelCount). 1 = just the pair.
+    int rearAxles = 1;
+    float rearAxleSpread = 0.0f;
+    // Twin tyres side by side on each wheel (duals: a truck's drive and trailer axles, a bus's rear): two tyres, each its
+    // own TyreState. One holed, the other still holds the corner up but carries its partner's load too.
+    bool frontDuals = false, rearDuals = false;
+    // What each tyre is rated to carry (kg); past about 1.5 times that, in a hard turn or a bad landing, it heats and
+    // can blow (Vehicle::updateTyres). 0 = worked out from its share of the weight at rest (rated at ~1.5x that).
+    float tyreRatedLoad = 0.0f;
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
     // Droop past the spring's free length (m): a linear spring with no preload goes slack one sag below the
@@ -204,6 +216,7 @@ enum class TyreEventKind : uint8_t {
 struct TyreEvent {
     TyreEventKind kind = TyreEventKind::Burst;
     int wheel = 0;
+    bool inner = false;        // the inner tyre of a dual pair
     glm::vec3 position{0.0f};  // world
     glm::vec3 velocity{0.0f};  // world: of the wheel (a flung strip of tread starts with it)
     float strength = 0.0f;     // Burst: road speed m/s; KerbTrip: how fast it hit the kerb sideways (m/s)
@@ -222,8 +235,17 @@ struct WheelState {
     glm::vec3 contactPoint{0.0f};
     bool detached = false;     // torn off in a crash: don't draw it on the car
     float radius = 0.0f;       // rolling radius now (smaller as the tyre goes down)
-    TyreState tyre;
+    TyreState tyre;            // (the outer one, on a dual pair)
+    TyreState innerTyre;       // a dual pair's inner tyre
+    bool dual = false;         // two tyres on this wheel
+    float load = 0.0f;         // N the wheel carries now (its springs' push)
+    bool used = false;         // a real wheel of this vehicle (past wheelCount() the slots are empty)
 };
+
+// Every wheel slot a vehicle can have: the four corners (front left, front right, rear left, rear right) and up to two
+// more rear axles (VehicleSettings::rearAxles), left then right.
+constexpr int kMaxWheels = 8;
+using WheelStates = std::array<WheelState, kMaxWheels>;
 
 // What a tyre is running on, set by the game before each step (rain, snow,
 // slush, ice). Scales the tyre curves' grip and adds rolling drag.
@@ -296,17 +318,28 @@ public:
 
     // A bullet through a tyre: it leaks down over a couple of seconds, or
     // bursts outright when the car is going fast (the hot, loaded tyre lets go).
-    void shootTyre(int wheel);
+    // `inner`: the inside one of a dual pair (the outside one takes a shot from the side).
+    void shootTyre(int wheel, bool inner = false);
     // A blowout (spike strip, crash, kerb): flat at once, with a bang and a
     // tug toward that corner at speed.
-    void puncture(int wheel);
+    // (Both tyres of a dual pair, or only the outer (tyre 0) or inner (tyre 1) one.)
+    void puncture(int wheel, int tyre = -1);
     // Let down without a bang (spike-strip quills, a slashed tyre): flat, quietly.
     void deflate(int wheel);
     // Puts a tyre straight into a state (tests, screenshots, the dev menu).
-    void setTyreCondition(int wheel, TyreCondition condition);
-    // Down on that corner: leaking badly, flat, shredding or on the rim.
+    void setTyreCondition(int wheel, TyreCondition condition, int tyre = -1);
+    // Down on that corner: leaking badly, flat, shredding or on the rim (a dual pair: both of them).
     bool flat(int wheel) const;
-    const TyreState& tyre(int wheel) const { return m_tyres[size_t(std::clamp(wheel, 0, 3))]; }
+    const TyreState& tyre(int wheel, bool inner = false) const
+    {
+        const size_t w = size_t(std::clamp(wheel, 0, m_wheelCount - 1));
+        return inner && m_dual[w] ? m_inner[w] : m_tyres[w];
+    }
+    // How many wheels it stands on (4, or 6 or 8 with more rear axles), and whether one runs twin tyres.
+    int wheelCount() const { return m_wheelCount; }
+    bool dualWheel(int wheel) const { return wheel >= 0 && wheel < m_wheelCount && m_dual[size_t(wheel)]; }
+    // The N each tyre is rated to carry (VehicleSettings::tyreRatedLoad).
+    float tyreRating(int wheel) const { return m_rating[size_t(std::clamp(wheel, 0, m_wheelCount - 1))]; }
     // What the tyres did since the last call (bursts, flung tread, kerb trips).
     std::vector<TyreEvent> takeTyreEvents();
     // Bulletproof run-flats (armoured cars, a paid upgrade): bullets don't hole them.
@@ -338,14 +371,17 @@ public:
     void setLoad(float mass, float centerOfMassHeight, float centerOfMassForward);
     // Torn off: the corner drops onto its hub, no grip, no drive, no brake.
     void detachWheel(int wheel);
-    bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < 4 && m_detached[size_t(wheel)]; }
+    bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < m_wheelCount && m_detached[size_t(wheel)]; }
 
     // The road under one tyre (front left, front right, rear left, rear right).
     void setWheelSurface(int wheel, const WheelSurface& surface);
-    const WheelSurface& wheelSurface(int wheel) const { return m_surface[size_t(std::clamp(wheel, 0, 3))]; }
+    // (A corner's surface goes to the axles behind it in its group too.)
+    const WheelSurface& wheelSurface(int wheel) const { return m_surface[size_t(std::clamp(wheel, 0, m_wheelCount - 1))]; }
 
     const VehicleState& state() const { return m_state; }
-    const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
+    // Front left, front right, rear left, rear right, then the more rear axles' (VehicleSettings::rearAxles): up to
+    // wheelCount() (the rest are empty slots, WheelState::used false).
+    const WheelStates& wheels() const { return m_wheels; }
     const VehicleSettings& settings() const { return m_settings; }
     float lift() const { return m_lift; } // the nose lift's share up (0 = down)
     JPH::BodyID body() const { return m_body; }
@@ -366,13 +402,13 @@ private:
     } m_wheelFilter;
     JPH::WheeledVehicleController* m_controller = nullptr;
     VehicleState m_state;
-    std::array<WheelState, 4> m_wheels{};
-    std::array<JPH::WheelSettingsWV*, 4> m_wheelSettings{}; // owned by the constraint; changed when a tyre goes flat
-    std::array<TyreState, 4> m_tyres{};
-    std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
-    std::array<float, 4> m_tripCooldown{};
-    std::array<glm::vec3, 4> m_edges{};
-    std::array<float, 4> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
+    WheelStates m_wheels{};
+    std::array<JPH::WheelSettingsWV*, kMaxWheels> m_wheelSettings{}; // owned by the constraint; changed when a tyre goes flat
+    std::array<TyreState, kMaxWheels> m_tyres{};
+    std::array<float, kMaxWheels> m_fullRadius{};    // the tyre's radius when inflated
+    std::array<float, kMaxWheels> m_tripCooldown{};
+    std::array<glm::vec3, kMaxWheels> m_edges{};
+    std::array<float, kMaxWheels> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
     std::vector<TyreEvent> m_tyreEvents;
     bool m_bulletproof = false;
     float m_lastDt = 1.0f / 60.0f;
@@ -380,15 +416,27 @@ private:
     float rimRadius() const;
     // Before each step: the floor's push back off the ledges it slid over (PhysicsWorld::setSoftUnderside).
     void applyScrapes();
-    void burst(int wheel);
+    void burst(int wheel, bool inner = false);
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);
-    std::array<bool, 4> m_detached{};
-    std::array<WheelSurface, 4> m_surface{};
-    std::array<WheelSurface, 4> m_tyreSurface{}; // as the game set it (a snowmobile's m_surface is its runners' take on it)
+    std::array<bool, kMaxWheels> m_detached{};
+    std::array<WheelSurface, kMaxWheels> m_surface{};
+    std::array<WheelSurface, kMaxWheels> m_tyreSurface{}; // as the game set it (a snowmobile's m_surface is its runners' take on it)
     bool m_trackTurn = false; // a crawler being steered this step (driveTracked): its wheels slide sideways
-    std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
-    std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+    std::array<glm::vec3, kMaxWheels> m_wheelRest{}; // mounting points as built (car frame)
+    std::array<glm::quat, kMaxWheels> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0),
+                                                  glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+    int m_wheelCount = 4;
+    std::array<bool, kMaxWheels> m_dual{};
+    std::array<TyreState, kMaxWheels> m_inner{}; // a dual pair's inner tyre (m_tyres is the outer one)
+    std::array<float, kMaxWheels> m_rating{};    // N each tyre is rated for
+    std::array<float, kMaxWheels> m_load{};      // N each wheel carried last step
+    std::array<float, kMaxWheels> m_overload{};  // heat from running overloaded (0..1: blows at 1)
+    std::array<float, kMaxWheels> m_loadSmooth{}; // m_load through a fifth of a second filter (a landing's spike isn't a load)
+    void stepTyre(TyreState& t, int wheel, bool inner, float heat, float dt, float roll);
+    std::array<float, kMaxWheels> m_beam{};        // a tandem's equaliser: how far each wheel's mount has rocked up (m)
+    std::array<glm::vec3, kMaxWheels> m_alignOffset{}; // setWheelAlignment's offset (crash damage)
+    void equaliseTandem(float dt);
     void applyDrivetrain();
     DrivetrainDamage m_drivetrain;
     std::vector<JPH::VehicleDifferentialSettings> m_baseDifferentials; // as built (one per driven axle)
@@ -401,8 +449,8 @@ private:
     float m_upshiftWait = 0.0f;
     float m_lastBeta = 0.0f;          // sideslip last step (stability control)
     bool m_launchHeld = false; // launch control holding the revs, waiting for the brake to come off
-    std::array<float, 4> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
-    std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
+    std::array<float, kMaxWheels> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
+    std::array<float, kMaxWheels> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_dollySteer = 0.0f;     // a dolly's turntable (VehicleSettings::dolly), held at a standstill
@@ -417,8 +465,8 @@ private:
     void levelAirRide(float dt);
     void moveLift(float dt);
     float m_lift = 0.0f;   // the lift's share, 0 (down) .. 1 (up)
-    std::array<float, 4> m_baseMaxLength{}; // each wheel's longest suspension with the lift down
-    std::array<float, 4> m_freeLength{};    // each wheel's spring free length, as a suspension length (lift down)
+    std::array<float, kMaxWheels> m_baseMaxLength{}; // each wheel's longest suspension with the lift down
+    std::array<float, kMaxWheels> m_freeLength{};    // each wheel's spring free length, as a suspension length (lift down)
     void applyAntiRollBars();
 public:
     float airRidePreload() const { return m_rearPreload; }

@@ -110,6 +110,13 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
     if (s.mass > 0.0f && !s.towed)
         d.physics.mass = s.mass;
     d.tandemSpread = s.tandem;
+    // Every real tyre (vehicle tyres, 01-02): the tandem's two axles each a pair of wheels, twin tyres where it has them.
+    if (s.tandem > 0.0f && !s.towed) {
+        d.physics.rearAxles = 2;
+        d.physics.rearAxleSpread = s.tandem;
+    }
+    d.physics.rearDuals = s.twinRear;
+    d.physics.frontDuals = s.towed ? s.twinRear || s.twinFront : s.twinFront; // (a trailer's two pairs: its tandem)
     glm::vec3 at;
     if (point("fifth_wheel_kingpin", at)) {
         // The tractor: the kingpin's place on the fifth wheel's plate.
@@ -294,6 +301,19 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.load;
         else if (key == "tandem")
             in >> out.tandem;
+        else if (key == "axle") {
+            // (Which of them run twin tyres: the physics gives each of those wheels a dual pair, VehicleSettings::rearDuals.)
+            std::string name;
+            float z = 0.0f, track = 0.0f, radius = 0.0f, width = 0.0f, spacing = 0.0f, lock = 0.0f;
+            int twin = 0;
+            in >> name >> z >> track >> radius >> width >> twin >> spacing >> lock;
+            if (in && twin) {
+                if (name == "F")
+                    out.twinFront = true;
+                else
+                    out.twinRear = true;
+            }
+        }
         else if (key == "paint")
             out.paint = read3(in);
         else if (key == "beacon") {

@@ -367,7 +367,7 @@ int main()
             const glm::vec3 local = glm::inverse(r.car->state().rotation) * (w.position - r.car->state().position);
             check(std::abs(ride) < 0.06f, name + ": parked at ride height", ride);
             check(std::abs(local.y - d.wheelRadius) < 0.06f, name + ": wheel sits in its arch", local.y - d.wheelRadius);
-            check(r.car->state().wheelsOnGround == 4, name + ": all four wheels down", r.car->state().wheelsOnGround);
+            check(r.car->state().wheelsOnGround == r.car->wheelCount(), name + ": all its wheels down", r.car->state().wheelsOnGround);
         }
         // Full throttle: 0-100 and top speed.
         float zeroTo100 = -1.0f, zeroTo80 = -1.0f, top = 0.0f;
@@ -581,14 +581,20 @@ int main()
                             double(glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f)))), double(r.car->wheels()[0].suspension),
                             double(r.car->wheels()[1].suspension), double(r.car->wheels()[2].suspension), double(r.car->wheels()[3].suspension));
             }
-            if (!laden) // (a laden truck's load is high: it lifts its inside wheels in this turn, as a real one would)
+            // (A laden truck's load is high: it lifts its inside wheels in this turn, as a real one would. So does a
+            // top-heavy one, its centre of mass higher than half its track (static stability under 1: a bus, a box
+            // van, a garbage truck, an ambulance): on this lock at 60 km/h it tips up and goes over onto its side, as a
+            // real one would, so what it holds sliding along on its side isn't its grip.)
+            const float stability = (s.frontTrack + s.rearTrack) * 0.25f / std::max(s.centerOfMassHeight, 0.1f);
+            const bool topHeavy = stability < 1.0f;
+            if (!laden && !topHeavy)
                 check(minWheels >= 3, name + ": corners without lifting off", minWheels);
             // A road tyre tops out around 1.3 g; downforce presses it harder with speed, so a winged car may
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
             // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
             const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
-            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : topHeavy ? -1.0f : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
@@ -1257,7 +1263,7 @@ int main()
             Rig r(tm, van);
             r.park(240);
             const float noseY = (r.trailer->state().position + r.trailer->state().rotation * r.kingpinTrailer).y;
-            check(r.trailer->state().wheelsOnGround == 4 && r.tractor->state().wheelsOnGround == 4,
+            check(r.trailer->state().wheelsOnGround == r.trailer->wheelCount() && r.tractor->state().wheelsOnGround == r.tractor->wheelCount(),
                   "a coupled rig stands on all its wheels", r.trailer->state().wheelsOnGround + r.tractor->state().wheelsOnGround);
             check(std::abs(noseY - tm.coupling.y) < 0.12f, "the trailer's nose rides at fifth-wheel height (m off)", noseY - tm.coupling.y);
             check(r.hitchGap() < 0.03f, "the kingpin stays locked in the fifth wheel (gap m)", r.hitchGap());
@@ -1335,7 +1341,7 @@ int main()
             std::printf("    (rig after the run-up: %.1f km/h, gear %d, roll %.1f/%.1f deg, wheels %d+%d)\n", double(r.kmh()),
                         r.tractor->state().gear, double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
                         r.tractor->state().wheelsOnGround, r.trailer->state().wheelsOnGround);
-            float target = 30.0f, liftG = -1.0f, maxG = 0.0f;
+            float target = 30.0f, liftG = -1.0f, maxG = 0.0f, smoothG = 0.0f;
             glm::vec3 lastV = r.trailer->state().velocity;
             tippedRoll = 0.0f;
             tractorRoll = 0.0f;
@@ -1353,8 +1359,11 @@ int main()
                     g = glm::length(flatV) * turned / kStep / 9.81f;
                 }
                 lastV = v;
+                // (Over half a second: the steady turn's g, not the jiggle of a load sloshing side to side, which
+                // spikes the trailer's heading for a frame or two and read as a higher tipping g.)
+                smoothG += (g - smoothG) * std::min(1.0f, kStep / 0.5f);
                 if (i > 120 && rollOfV(*r.trailer) < 20.0f)
-                    maxG = std::max(maxG, g);
+                    maxG = std::max(maxG, smoothG);
                 int lifted = 0;
                 for (int w = 0; w < 4; ++w)
                     lifted += r.trailer->wheels()[size_t(w)].onGround ? 0 : 1;
@@ -1540,6 +1549,8 @@ int main()
                                         double(r.car->wheels()[3].suspension), double(st.velocity.y));
                         bool onStop = false;
                         for (const auto& w : r.car->wheels()) {
+                            if (!w.used)
+                                continue;
                             worstStop = std::min(worstStop, w.suspension);
                             onStop = onStop || w.suspension < 0.01f;
                         }

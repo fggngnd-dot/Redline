@@ -59,6 +59,11 @@ target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
 add_executable(RedlineCouplingChecks CouplingChecks.cpp)
 target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
 
+# Every tyre real (01-02): a semi's tandems and twin tyres, each one shootable, tandems sharing the load, overloaded
+# tyres bursting and an everyday car driven hard never doing so.
+add_executable(RedlineTyreChecks TyreChecks.cpp)
+target_link_libraries(RedlineTyreChecks PRIVATE RedlineGame)
+
 # The working machines as the player works them: every lever moves what it says, and the tool stops at the
 # ground and at a wall instead of going into them.
 add_executable(RedlineMachineChecks MachineChecks.cpp)

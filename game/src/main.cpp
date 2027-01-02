@@ -11134,8 +11134,8 @@ int run(int argc, char** argv, bool timeTravel)
             streamer.setDetailCap(indoorStreaming.detailCap());
         }
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
-                           const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
-                           const std::array<redline::physics::WheelState, 4>* previousWheels) {
+                           const glm::vec4& params, const redline::physics::WheelStates* wheels,
+                           const redline::physics::WheelStates* previousWheels) {
             if (unseen(pos))
                 return; // (the portals: a car in a street no window shows)
             // A long truck or trailer is near when any of it is: its distance from the nearer part of its length.
@@ -11348,14 +11348,31 @@ int run(int argc, char** argv, bool timeTravel)
                 const bool driveOrTrailer = md.trailer || (md.tractor && i >= 2);
                 const glm::vec3 axleOut = rot * glm::vec3(left ? 1.0f : -1.0f, 0.0f, 0.0f);
                 const glm::vec3 along = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+                // Each tyre drawn where its own physics wheel is (vehicle tyres, 01-02: the tandem's second axle is a real
+                // pair, wheels 4 and 5) and in its own state (each of a dual pair its own).
                 glm::vec3 spots[4];
+                int spotWheel[4] = {i, i, i, i};
+                bool spotInner[4] = {false, false, false, false};
                 int spotCount = 0;
                 for (int ax = 0; ax < ((md.tandemSpread > 0.0f && i >= 2) ? 2 : 1); ++ax) {
-                    const glm::vec3 axleAt = md.tandemSpread > 0.0f && i >= 2 ? wp + along * ((ax == 0 ? 0.5f : -0.5f) * md.tandemSpread) : wp;
+                    const int wi = ax == 0 ? i : i + 2;
+                    glm::vec3 axleAt = md.tandemSpread > 0.0f && i >= 2 ? wp + along * ((ax == 0 ? 0.5f : -0.5f) * md.tandemSpread) : wp;
+                    const bool own = wheels && md.tandemSpread > 0.0f && i >= 2 && (*wheels)[size_t(i + 2)].used;
+                    if (own) {
+                        const auto& a2 = (*previousWheels)[size_t(wi)];
+                        const auto& b2 = (*wheels)[size_t(wi)];
+                        axleAt = glm::mix(a2.position, b2.position, blend);
+                    }
+                    if (wheels && (*wheels)[size_t(wi)].used && (*wheels)[size_t(wi)].detached)
+                        continue;
                     if (md.duals && driveOrTrailer && !md.twinWheels) {
+                        spotWheel[spotCount] = own ? wi : i;
                         spots[spotCount++] = axleAt + axleOut * 0.165f;
+                        spotWheel[spotCount] = own ? wi : i;
+                        spotInner[spotCount] = true;
                         spots[spotCount++] = axleAt - axleOut * 0.165f;
                     } else {
+                        spotWheel[spotCount] = own ? wi : i;
                         spots[spotCount++] = axleAt;
                     }
                 }
@@ -11364,7 +11381,9 @@ int run(int argc, char** argv, bool timeTravel)
                 // A hurt tyre (vehicle V1): flat, the folded tyre sits still under a
                 // spinning rim; once it has shredded away, only the rim is left.
                 using redline::physics::TyreCondition;
-                const redline::physics::TyreState tyre = wheels ? (*wheels)[size_t(i)].tyre : redline::physics::TyreState{};
+                const redline::physics::WheelState* spotState = wheels ? &(*wheels)[size_t(spotWheel[sp])] : nullptr;
+                const redline::physics::TyreState tyre = !spotState ? redline::physics::TyreState{}
+                                                         : spotInner[sp] && spotState->dual ? spotState->innerTyre : spotState->tyre;
                 const bool down = tyre.condition == TyreCondition::Flat || tyre.condition == TyreCondition::Shredding ||
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
