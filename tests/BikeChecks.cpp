@@ -740,6 +740,61 @@ int main()
               double(lean * 57.3f));
     }
 
+    {
+        // Cornering at speed: full bars at 100 km/h the rider leans hard over and the bike really turns
+        // (a sportbike at ~45 deg of lean holds ~90-110 m; anything much wider is the bike refusing to turn).
+        auto corner = [](BikeModel m, float kmh, float& radius, float& lean, bool& stayed) {
+            Yard y;
+            Bike* b = y.bikes.spawn(int(m), {-900.0f, 0.0f, -1900.0f}, 0.0f);
+            y.bikes.take(*b);
+            b->controls.pedal = 1.0f;
+            float t = 0.0f;
+            while (y.bikes.speed(*b) < kmh / 3.6f && t < 30.0f) {
+                y.run(kDt);
+                t += kDt;
+            }
+            b->controls.pedal = 0.45f;
+            b->controls.steer = 1.0f;
+            y.run(1.5f); // settle into the lean
+            const glm::vec3 f0 = b->current.rotation * glm::vec3(0, 0, 1);
+            const float h0 = std::atan2(f0.x, f0.z);
+            float turned = 0.0f, prev = h0, dist = 0.0f;
+            lean = 0.0f;
+            for (int i = 0; i < 120; ++i) {
+                y.run(kDt);
+                const glm::vec3 f = b->current.rotation * glm::vec3(0, 0, 1);
+                const float h = std::atan2(f.x, f.z);
+                float d = h - prev;
+                if (d > kPi) d -= 2.0f * kPi;
+                if (d < -kPi) d += 2.0f * kPi;
+                turned += d;
+                prev = h;
+                dist += y.bikes.speed(*b) * kDt;
+                lean = std::max(lean, std::abs(b->lean));
+                if (std::getenv("BIKE_PATH") && i % 4 == 0)
+                    std::printf("PATH %s %.0f %.2f %.2f\n", nameOf(int(m)), double(kmh), double(b->current.position.x), double(b->current.position.z));
+            }
+            radius = dist / std::max(std::abs(turned), 1e-4f);
+            stayed = b->ridden;
+            if (std::getenv("BIKE_DEBUG"))
+                std::printf("    corner %s %.0f km/h: radius %.1f m lean %.1f deg speed now %.1f km/h\n", nameOf(int(m)), double(kmh),
+                            double(radius), double(lean * 57.3f), double(y.bikes.speed(*b) * 3.6f));
+        };
+        float radius = 0.0f, lean = 0.0f;
+        bool stayed = false;
+        corner(BikeModel::RoninRWan, 100.0f, radius, lean, stayed);
+        check(stayed && radius < 130.0f, "Takara Raiden 1000 full bars at 100 km/h: turns tighter than 130 m and stays up (m)", double(radius));
+        corner(BikeModel::KaboomiZinja, 100.0f, radius, lean, stayed);
+        check(stayed && radius < 140.0f, "Tora 400 full bars at 100 km/h: turns tighter than 140 m (m)", double(radius));
+        // (and the handed-over bikes that stand in for those two in the street)
+        corner(BikeModel::Arashi1000R, 100.0f, radius, lean, stayed);
+        check(stayed && radius < 130.0f, "Kazehara Arashi 1000R full bars at 100 km/h: tighter than 130 m (m)", double(radius));
+        corner(BikeModel::MerloRC, 100.0f, radius, lean, stayed);
+        check(stayed && radius < 140.0f, "Montresca Merlo RC full bars at 100 km/h: tighter than 140 m (m)", double(radius));
+        corner(BikeModel::RoninRWan, 150.0f, radius, lean, stayed);
+        check(stayed && radius < 250.0f, "Takara Raiden 1000 full bars at 150 km/h: turns tighter than 250 m (m)", double(radius));
+    }
+
     // --- Sounds: real recordings, following the wheels and the pedals ---
     {
         std::printf("Bike sounds\n");
