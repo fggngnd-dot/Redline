@@ -1308,8 +1308,8 @@ def ox(r):
     r.note("sprockets at the track's speed (x%.3f)" % (0.3 / 0.57))
     # Its engine side doors swung on their front hinges straight into the track fender and its step plate (0:48):
     # each door's lower rear part runs down behind the fender's top (y 1.52, sloping down at its front end), where
-    # no door could swing out. The faces hidden under that top taken off: the door's edge follows the fender's
-    # line, as a real door's cut-out round a step does, and clears it swinging out.
+    # no door could swing out. The door's foot raised to just above that top: its edge follows the fender's line,
+    # as a real door's cut-out round a step does, and clears it swinging out.
     # (the fender's top as it runs under the door: flat, then sloping down at its front end; per 2 cm of length)
     bm = r.near["body"]
     BT = points(bm)[bm["T"]]
@@ -1337,18 +1337,16 @@ def ox(r):
             if k not in src:
                 continue
             m = src[k]
-            X = points(m)[m["T"]]
-            h = np.interp(X[:, :, 2].mean(1), zs, top[sx], left=0.0, right=0.0)
-            if ":" not in k:
-                # (the near door's big faces split fine along that line first, so its new edge follows it close)
-                m, _ = subdivide(m, (X[:, :, 1].min(1) < h + 0.01) & (h > 0), max_edge=0.015)
-                X = points(m)[m["T"]]
-                h = np.interp(X[:, :, 2].mean(1), zs, top[sx], left=0.0, right=0.0)
-            cut = X[:, :, 1].min(1) < h + (0.015 if ":" not in k else 0.02)
-            if cut.any():
-                src[k] = take(m, cut)[0]
-                n += int(cut.sum())
-    r.note("engine doors: %d faces hidden behind the track fenders taken off" % n)
+            P = points(m)
+            h = np.interp(P[:, 2], zs, top[sx], left=0.0, right=0.0)
+            low = (h > 0) & (P[:, 1] < h + 0.015)
+            if low.any():
+                # (squeezed up, not cut: the door's skin, louvres and edge stay whole, its foot just follows the step)
+                P = P.copy()
+                P[low, 1] = h[low] + 0.015
+                src[k] = requant(m, P)
+                n += int(low.sum())
+    r.note("engine doors: %d points of their feet raised to the fender line" % n)
 
 
 def at60(r):
