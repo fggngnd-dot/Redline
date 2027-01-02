@@ -36,6 +36,7 @@ struct NewSetSpec {
     std::array<float, 6> leverHigh{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::array<std::string, 6> leverNames;
     bool swingWraps = false;
+    float trackLength = 0.0f;          // a tank's: once round its loop of shoes (m); given, it's skid steered (VehicleSettings::skidSteer)
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)
@@ -107,7 +108,7 @@ void addCityServiceVehicles(std::vector<CarDesign>& list);
 void addTruckSet(std::vector<CarDesign>& list);
 // vvslov's semi tractors (180-199) and their trailers (200-206), in their numbers' placeholders.
 void addSemiSet(std::vector<CarDesign>& list);
-// vvslov's wheeled military vehicles: catalogue 264-272 (tools/cars/newset/military_prep.py, military.py).
+// vvslov's military vehicles: catalogue 264-272 wheeled, 273-279 tracked (tools/cars/newset/military_prep.py, military.py).
 void addMilitarySet(std::vector<CarDesign>& list);
 
 

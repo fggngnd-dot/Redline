@@ -42,6 +42,14 @@ FAMILIES = [
      r"battery_lid|bin_lid_[LR]|winch_door|service_hatch|spare_carrier|jet_cover|hatch_troop_[LR]|roof_hatch|escape_hatch|"
      r"glacis_hatch|side_box|tail_box|locker_lid|pod_lid_[LR])$", "trunk"),
     (r"^(hatch|hatch_driver|hatch_commander|hatch_leader|hatch_guard_[LR]|sight_lid)$", "work:hatches"),
+    # The tracked ones' (tracked_prep.py): engine decks and grilles open with the hood; ramps, doors, bins, lockers and
+    # skirts with the trunk; the crew's hatches, ports, visors and sights are a crew's.
+    (r"^(engine_hatch|engine_door_[LR]|engine_front_door|engine_panel_(upper|lower)|grille_.*|rear_grille_[LR]|fan_grille|"
+     r"gearbox_hatch)$", "hood"),
+    (r"^(ramp_door|rear_door_[LR]|hatch_cargo|stowage_door_[LR]|toolbox_[LR]|bin_[LR]\d|shell_bin_lid|ammo_door_[LR]|"
+     r"skirt_\d_[LR]|guard_[LR])$", "trunk"),
+    (r"^(hatch_loader|hatch_radio|hatch_bow_gunner|hatch_gunner|hatch_driver_lift|pistol_port|pistol_plug_[LR]|visor|"
+     r"sight_door_[LR]|sight_commander|periscope_loader)$", "work:hatches"),
     (r"^(fan|fan_shaft|unit_fan)$", "spin:engine"),
     (r"^(shaft_.*|pto_shaft.*|jet_impeller)$", "spin:drive"),
     (r"^(steering_wheel)$", "steer"),
@@ -53,7 +61,7 @@ FAMILIES = [
 # The poses that move a weapon or a work rig: their pieces go on a job control of that name.
 WORK_POSES = ("aim", "firing", "fire", "crane", "crane_up", "swimming", "up")
 # What the hood and trunk families open to, from the file's own pose (a share of each piece's travel).
-OPEN_POSES = ("open", "service", "doors", "cab_up", "door")
+OPEN_POSES = ("open", "service", "doors", "cab_up", "door", "doors_open")
 
 
 def share_in(m, v):
@@ -65,6 +73,10 @@ def jobs_of(moving, poses):
     out = {}
     for name, m in moving.items():
         if name.startswith(("wheel_", "knuckle_")):
+            continue
+        if "track_side" in m:
+            # A tracked vehicle's running gear turns with its side's track (a shoe runs round its loop instead).
+            out[name] = ("spin:track_" + m["track_side"], None if "track" in m else {"degrees": m["ratio"]})
             continue
         if name in CAB:
             out[name] = (CAB[name], None)
@@ -99,7 +111,9 @@ def jobs_of(moving, poses):
                 out[name] = ("work:" + pose, [[0, 0], [1, share_in(m, poses[pose][name])]])
                 break
         else:
-            out[name] = ("fixed", None)
+            # (A door the file opens in its doors pose, and no family names it: the Bastille's outside doors.)
+            opened = [pose for pose in OPEN_POSES if name in poses.get(pose, {})]
+            out[name] = ("trunk", [[0, 0], [1, share_in(m, poses[opened[0]][name]) or 1.0]]) if opened else ("fixed", None)
     return out
 
 
@@ -163,7 +177,19 @@ def stage(prep, key):
 def convert_military(prep, key, out_root, slug):
     tmp, d = stage(prep, key)
     try:
-        return service.convert_service(d, out_root, slug)
+        info = service.convert_service(d, out_root, slug)
+        r = json.load(open(os.path.join(d, key + ".json")))["redline"]
+        if r.get("tracked"):
+            # (How far a track runs round once: the game turns its shoes by the share of it gone, Car::trackRun.)
+            parts = os.path.join(out_root, slug, slug + ".parts")
+            text = open(parts).read()
+            if "\ntracked 1" not in text:
+                text += "tracked 1\n"
+            text += "track_length %.5g\n" % r["track_length"]
+            if "\ndroop " not in text:  # (its road wheels' torsion bars let them hang as well as rise)
+                text += "droop %.4g\n" % min(a.get("droop", 0.0) for a in r["axles"])
+            open(parts, "w").write(text)
+        return info
     finally:
         shutil.rmtree(tmp)
 

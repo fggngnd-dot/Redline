@@ -388,7 +388,7 @@ int main()
             check(r.car->state().wheelsOnGround == 4, name + ": all four wheels down", r.car->state().wheelsOnGround);
         }
         // Full throttle: 0-100 and top speed.
-        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, top = 0.0f;
+        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, zeroTo30 = -1.0f, zeroTo10 = -1.0f, top = 0.0f;
         // A truck at its gross weight (a loaded dump truck or mixer, 25-30 t): real ones take 30-40 s to 80 km/h
         // (FHWA: about 1 m/s2 from rest, falling to nothing near 120 km/h) and roll over in a hard turn.
         const bool laden = truck && s.mass > 20000.0f;
@@ -413,6 +413,10 @@ int main()
                     zeroTo100 = float(i) * kStep;
                 if (zeroTo80 < 0.0f && r.kmh() >= 80.0f)
                     zeroTo80 = float(i) * kStep;
+                if (zeroTo10 < 0.0f && r.kmh() >= 10.0f)
+                    zeroTo10 = float(i) * kStep;
+                if (zeroTo30 < 0.0f && r.kmh() >= 30.0f)
+                    zeroTo30 = float(i) * kStep;
                 if (zeroTo60 < 0.0f && r.kmh() >= 60.0f)
                     zeroTo60 = float(i) * kStep;
                 if (std::getenv("REDLINE_TRACE") && i % 60 == 0)
@@ -433,6 +437,14 @@ int main()
                 // and tops out at 110-125 km/h, a utility quad ~95, a touring trike ~180, a sport side-by-side ~130.
                 check(zeroTo80 > 2.5f && zeroTo80 < 12.0f, name + ": 0-80 km/h in its class's time (a quad, trike or side-by-side)", zeroTo80);
                 check(top > 85.0f && top < 210.0f, name + ": believable top speed for its class", top);
+            } else if (s.skidSteer) {
+                // A tank or tracked carrier (skid steered on its tracks): a 1940s tank takes 10-20 s to 30 km/h, a
+                // turbine tank about 7; each gets up to its own top speed, held there by its governor or its gears.
+                if (governedKmh < 30.0f) // (the 480-tonne fortress, held to 12 km/h: briskly up to its own speed)
+                    check(zeroTo10 > 1.0f && zeroTo10 < 30.0f, name + ": 0-10 km/h in a fortress's time", zeroTo10);
+                else
+                    check(zeroTo30 > 2.5f && zeroTo30 < 25.0f, name + ": 0-30 km/h in a tracked vehicle's time", zeroTo30);
+                check(top > governedKmh - 8.0f && top < governedKmh + 3.0f, name + ": gets up to its top speed (tracked)", top);
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
@@ -622,7 +634,9 @@ int main()
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
             // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
             const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
-            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage || lightTruck ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            // (A tracked vehicle on part lock turns a wide circle: its skid steering asks for a turn rate, not a
+            // wheel angle, and eases off it with speed. The 20 m fortress at its 12 km/h pulls a hundredth of a g.)
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : s.skidSteer ? (governedKmh > 0.0f && governedKmh < 30.0f ? 0.005f : 0.06f) : truck || vintage || lightTruck ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
@@ -652,6 +666,24 @@ int main()
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
                       r.car->state().wheelsOnGround);
+        }
+        // A tracked vehicle turns on the spot: full lock from a standstill, one track forward and one back, swings it
+        // round (a real tank pivots through 360 degrees in 10-20 s).
+        if (s.skidSteer) {
+            Run r(s);
+            r.park(60);
+            DriverInput in;
+            in.steer = 1.0f;
+            in.throttle = 1.0f;
+            const glm::quat start = r.car->state().rotation;
+            for (int i = 0; i < 4 * 60; ++i)
+                r.step(in);
+            const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
+            const float pivot = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
+            // (at half its pivot rate or more, once the turn's under way: a fortress's is a quarter of a tank's)
+            check(pivot > 0.5f * 4.0f * s.pivotDegreesPerSecond, name + ": pivots on the spot on full lock (deg in 4 s)", pivot);
+            // (A clutch-and-brake carrier pivots on its held track, so its middle swings round at a walking pace.)
+            check(r.kmh() < 10.0f, name + ": a pivot turn stays about on the spot (km/h)", r.kmh());
         }
         // Keyboard driving: the keys are all-or-nothing, so a player corners with full throttle and
         // full lock. Peak sideslip (degrees between where the car points and where it goes). Stability
@@ -1659,7 +1691,9 @@ int main()
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).
                 if (std::string(ob.key) == "hump")
                     check(worstStop > 0.01f, at + ": the springs keep some travel (least left, share)", worstStop);
-                else if (!s.tracked && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
+                // (A tank's track, laid over a sharp parking bump, bridges it across its road wheels: its four physics
+                // wheels stand for the first and last stations and feel it whole, so they ride up to their stops.)
+                else if (!s.tracked && !s.skidSteer && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
                     check(stopSteps <= 4, at + ": on the bump stops for a moment at most (steps)", stopSteps);
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }

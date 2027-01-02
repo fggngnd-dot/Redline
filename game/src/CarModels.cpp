@@ -1462,7 +1462,7 @@ std::vector<CarDesign> makeCatalogue()
     addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
     addTruckSet(list);            // vvslov's pickups and utility trucks (NewSetCars.h): numbers 240-263, in their placeholders
     addSemiSet(list);             // vvslov's semis (NewSetCars.h): 180-206, in the placeholders held for them
-    addMilitarySet(list);         // vvslov's wheeled military vehicles (NewSetCars.h): 264-272
+    addMilitarySet(list);         // vvslov's military vehicles, wheeled and tracked (NewSetCars.h): 264-279
     bigEngines(luxury);
     return list;
 }
@@ -5438,6 +5438,11 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
     if (d.crumple > 0.0f)
         out.crumpleStrength = d.crumple;
+    // An armoured hull (a tank, a tracked carrier, the fortress: skid steered) is welded plate: its fighting compartment
+    // grows stiffer with its weight. (The crash structure's own stiffness stops growing at about 21 t, CarStructure:
+    // a 480 t fortress would otherwise fold 70 cm into its hull at 56 km/h.)
+    if (d.physics.skidSteer)
+        out.cabinStrength *= std::max(1.0f, d.physics.mass / 48000.0f);
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
@@ -5602,6 +5607,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
     out.scissorDoors = d.scissorDoors;
     out.kingpinInset = d.kingpinInset;
+    out.trackLength = d.trackLength;
     out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
     // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
     // (Where the cabin's back row is: CarModels' interior, the same test.)
@@ -5620,7 +5626,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         if (d.tailpipe.y > 0.0f)
             out.exhausts.push_back(d.tailpipe);
     }
-    out.paintedWheels = d.steelWheels;
+    out.paintedWheels = d.steelWheels || d.physics.skidSteer; // (a tank's road wheels are painted with its hull)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.oneOff || d.piecePack) {
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is

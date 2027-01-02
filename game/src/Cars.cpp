@@ -908,6 +908,18 @@ void CarSystem::stepWork(Car& c, float dt)
     const float wheelRad = vs.forwardSpeed / std::max(md.physics.wheelRadius, 0.2f);
     c.driveTurn = std::fmod(c.driveTurn + glm::degrees(wheelRad) * md.physics.finalDrive * dt + 360.0f, 360.0f);
     c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 360.0f, 360.0f);
+    if (md.physics.skidSteer) {
+        // Skid steering: the track on the inside of a turn runs slower than the outside one (backwards, turning on
+        // the spot), by the hull's yaw over half its track. Wrapped at eight turns: the converter
+        // rounds a sprocket's or roller's ratio to eighths, so it wraps with them.
+        const float half = 0.5f * std::max(md.physics.frontTrack, 1.0f);
+        for (int s = 0; s < 2; ++s) {
+            const float v = vs.forwardSpeed + (s == 0 ? -1.0f : 1.0f) * vs.yawRate * half;
+            c.trackTurn[size_t(s)] = std::fmod(c.trackTurn[size_t(s)] + glm::degrees(v / std::max(md.physics.wheelRadius, 0.2f)) * dt + 2880.0f, 2880.0f);
+            if (md.trackLength > 1.0f)
+                c.trackRun[size_t(s)] = std::fmod(c.trackRun[size_t(s)] + v * dt / md.trackLength + 1.0f, 1.0f);
+        }
+    }
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
