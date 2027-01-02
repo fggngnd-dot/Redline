@@ -113,14 +113,14 @@ def i6_diesel_top(c=(0, 0, 1.2), L=.66, air_at=None, tb_side=1, brand='INTERNATI
     _letters(badge, c + Vector((-s * .02, L * .16, .0935)), .022, m['letter'], rot_z=math.pi / 2)
 
 def v8_gas_top(c=(0, 0, 1.2), L=.58, air_at=None, tb_side=1, brand='FRAUD', badge='7.3  V8'):
-    m = _m3(); c = Vector(c); lean = math.radians(22); half = .155
+    m = _m3(); c = Vector(c); lean = math.radians(28); half = .175
     for sg in (1, -1):                                          # the banks, at +X and -X, leaning out
         M = Matrix.Translation(c + Vector((sg * half, 0, .0))) @ Matrix.Rotation(sg * lean, 4, 'Y')
         def cam(bm):
             rbox(bm, (0, 0, .012), (.15, L * 1.0, .024), .006, 2)
             rbox(bm, (0, 0, .045), (.13, L * .96, .05), .016, 3)
             for k in range(5): rbox(bm, (sg * .035, -L * .40 + k * L * .2, .073), (.04, .012, .01), .003, 1)
-        part('e3_cam%d' % sg, lambda bm, M=M, cam=cam: _in(bm, M, cam), m['cam'])
+        part('e3_cam%d' % sg, lambda bm, M=M, cam=cam: _in(bm, M, cam), m['cast'])   # cast aluminium cam covers either side of the black intake
         part('e3_cam_bolts%d' % sg, lambda bm, M=M: [_in(bm, M, lambda b, y=y, x=x: _bolt(b, (x, y, .026))) for y in (-L * .46, -L * .23, 0, L * .23, L * .46) for x in (-.073, .073)], m['bolt'])
         def coils(bm, sg=sg):                                   # four plugs per bank, on the outer side of each cover
             for k in range(4):
@@ -132,11 +132,11 @@ def v8_gas_top(c=(0, 0, 1.2), L=.58, air_at=None, tb_side=1, brand='FRAUD', badg
         part('e3_loom%d' % sg, lambda bm, pts=pts: _tube(bm, pts, .0075, 10), m['loom'])
     # the composite intake manifold in the valley: body, runner ribs fanning to both banks, the size moulded on top
     def intake(bm):
-        rbox(bm, c + UP * .085, (.17, L * .90, .075), .028, 3)
+        rbox(bm, c + UP * .085, (.125, L * .90, .075), .028, 3)
         for k in range(4):
             y = -L * .36 + k * L * .24
             for sg in (1, -1):
-                cyl(bm, c + Vector((sg * .05, y + sg * .02, .095)), c + Vector((sg * .105, y + sg * .02, .055)), .022, 14)
+                cyl(bm, c + Vector((sg * .04, y + sg * .02, .095)), c + Vector((sg * .115, y + sg * .02, .055)), .020, 14)
         rbox(bm, c + Vector((0, L * .47, .09)), (.12, .06, .09), .02, 2)
     part('e3_intake', intake, m['cover'])
     part('e3_rail', lambda bm: [cyl(bm, c + Vector((sg * .078, -L * .42, .118)), c + Vector((sg * .078, L * .40, .118)), .0085, 12) for sg in (1, -1)] +
