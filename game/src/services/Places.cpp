@@ -52,6 +52,22 @@ std::string streetAlongZ(int lineX)
     return kNorthSouth[size_t(((k % n) + n) % n)];
 }
 
+int streetNumberAlongX(int lineZ)
+{
+    const int n = int(kEastWest.size());
+    const int k = int(legacyBlock(lineZ));
+    return ((k % n) + n) % n;
+}
+
+int streetNumberAlongZ(int lineX)
+{
+    const int n = int(kNorthSouth.size());
+    const int k = int(legacyBlock(lineX));
+    return int(kEastWest.size()) + ((k % n) + n) % n;
+}
+
+static_assert(kEastWest.size() + kNorthSouth.size() == size_t(kStreetNames), "the street name sheet has a cell for each");
+
 std::string radioPlace(const World& w, glm::vec3 where)
 {
     const glm::vec2 p{where.x, where.z};

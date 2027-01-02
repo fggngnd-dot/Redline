@@ -143,6 +143,9 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "props/StreetKit.h"
+#include "PowerLines.h"
+#include "weather/Felled.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -2712,6 +2715,8 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    sandbox::streetkit::Models streetKit; // vvslov's street props, where they've been fetched (props/StreetKit.h)
+    streetKit.load(textureLibrary);
     auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
     auto clutterKitData = sandbox::interiors::loadClutterKit(textureLibrary);  // and one for the clutter
     // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
@@ -2789,6 +2794,19 @@ int run(int argc, char** argv, bool timeTravel)
         const auto& own = near ? periodPropMeshes : periodPropFarMeshes;
         return own[size_t(kind)] ? own[size_t(kind)].get() : (near ? streetPropMeshes : streetPropFarMeshes)[size_t(kind)].get();
     };
+    // One prop's mesh `distance` m away: vvslov's model where one stands there (its level of detail by distance),
+    // else the older one of its kind. `shadow`: what its shadow uses.
+    auto streetPropMeshAt = [&](const sandbox::StreetProp& p, float distance, const redline::Mesh*& shadow) -> const redline::Mesh* {
+        shadow = nullptr;
+        if (!periodPropMeshes[size_t(p.kind)])
+            if (const redline::Mesh* m = streetKit.mesh(p, distance, &shadow))
+                return m;
+        const float detail = sandbox::streetPropDetailDistance(p.kind);
+        const bool near = distance < detail;
+        if (near)
+            shadow = streetPropMesh(p.kind, false); // far cascades: the simple one
+        return streetPropMesh(p.kind, near);
+    };
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
@@ -2798,6 +2816,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<sandbox::ParkedSlot> parked;
         std::unique_ptr<redline::Mesh> decals; // stains, cracks, litter (null: none)
         glm::vec3 centre{0.0f};
+        std::vector<sandbox::PoleSite> poles; // the wooden poles along its roads, drawn as vvslov's (props/StreetKit)
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
@@ -11604,6 +11623,56 @@ int run(int argc, char** argv, bool timeTravel)
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
         for (const sandbox::TrafficLightPlacement& t : trafficLights) {
+            // vvslov's mast arm (props/StreetKit), when fetched: its body, then each lens lit or dark.
+            if (const sandbox::streetkit::PieceLook arm = sandbox::streetkit::signalAt(*world.world, t.lx, t.lz, t.corner);
+                arm.piece >= 0) {
+                const float yaw = t.yaw + sandbox::streetkit::kSignalYaw;
+                const float c = std::cos(yaw), sn = std::sin(yaw);
+                const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                const float distance = glm::length(t.position - viewPos);
+                const redline::Mesh* shadow = nullptr;
+                if (const redline::Mesh* body = streetKit.mesh(arm, distance, &shadow)) {
+                    instances.push_back({body, rot, t.position});
+                    // The cross street's name, hanging from the arm.
+                    const sandbox::streetkit::PieceLook sign = sandbox::streetkit::mastArmNameSign();
+                    if (distance < 90.0f)
+                        if (const redline::Mesh* board = streetKit.mesh(sign, distance)) {
+                            const glm::vec3 at = t.position + rot * sandbox::streetkit::mastArmNameSignAt(arm.piece);
+                            instances.push_back({board, rot, at});
+                            if (const redline::Mesh* name = streetKit.nameFace(
+                                    sign.piece, 0, sandbox::streetkit::crossStreetName(*world.world, t.lx, t.lz, t.corner)))
+                                instances.push_back({name, rot, at});
+                        }
+                    using sandbox::streetkit::SignalLens;
+                    const SignalLens showing = t.signal == sandbox::Signal::Red      ? SignalLens::LensRed
+                                             : t.signal == sandbox::Signal::Yellow   ? SignalLens::LensAmber
+                                             : t.signal == sandbox::Signal::Green    ? SignalLens::LensGreen
+                                                                                     : SignalLens::kSignalLensCount;
+                    const bool powered = t.signal != sandbox::Signal::None;
+                    if (distance < 140.0f)
+                        for (int k = 0; k < SignalLens::kSignalLensCount; ++k) {
+                            // Walk with the green this way, don't walk otherwise; all dark without power.
+                            const bool lit = powered && (k == int(showing) || (k == SignalLens::LensWalk && showing == SignalLens::LensGreen) ||
+                                                         (k == SignalLens::LensDontWalk && showing != SignalLens::LensGreen));
+                            if (const redline::Mesh* lens = streetKit.lens(arm, SignalLens(k), lit))
+                                instances.push_back({lens, rot, t.position});
+                        }
+                    else if (powered)
+                        if (const redline::Mesh* lens = streetKit.lens(arm, showing, true))
+                            instances.push_back({lens, rot, t.position});
+                    if (powered && night && distance < 240.0f) {
+                        redline::LocalLight glow;
+                        glow.position = t.position + rot * sandbox::streetkit::signalGlowPoint(arm.piece, showing);
+                        glow.direction = glm::normalize(rot * glm::vec3(0.0f, -0.5f, 1.0f));
+                        glow.cosOuter = -0.3f;
+                        glow.cosInner = 0.4f;
+                        glow.radius = 14.0f;
+                        glow.color = sandbox::trafficLightGlowColour(t.signal);
+                        renderer.localLights.push_back(glow);
+                    }
+                    continue;
+                }
+            }
             const float c = std::cos(t.yaw), sn = std::sin(t.yaw);
             const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
             instances.push_back({trafficLightPole.get(), rot, t.position});
@@ -12044,6 +12113,8 @@ int run(int argc, char** argv, bool timeTravel)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
+                        if (sandbox::streetkit::polesReady()) // (the close-up chunks leave them out: PowerLines.h)
+                            sandbox::polesForBlock(w, bx, bz, extras.poles);
                         {
                             redline::MeshData decals;
                             sandbox::decalsForBlock(w, bx, bz, decals);
@@ -12129,6 +12200,19 @@ int run(int argc, char** argv, bool timeTravel)
                         drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
                         drawCarSnow(s.model, s.position, rot, sim.weather().groundAt(s.position).snowDepth * 0.95f, true);
                     }
+                    for (const sandbox::PoleSite& pole : it->second.poles) {
+                        const glm::vec3 d = pole.base - viewPos;
+                        if (glm::dot(d, d) > 300.0f * 300.0f || (sandbox::anyFelled() && sandbox::felled(sandbox::FelledKind::Pole, pole.id)))
+                            continue; // (one a storm brought down lies where it fell: weather/StormDamageView)
+                        const sandbox::streetkit::PieceLook look = sandbox::streetkit::poleAt(pole.id, pole.transformer);
+                        const redline::Mesh* shadow = nullptr;
+                        if (const redline::Mesh* m = streetKit.mesh(look, std::sqrt(glm::dot(d, d)), &shadow)) {
+                            const float yaw = sandbox::streetkit::poleYaw(pole.along);
+                            const float c = std::cos(yaw), sn = std::sin(yaw);
+                            instances.push_back({m, glm::mat3{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)}, pole.base});
+                            instances.back().shadowMesh = shadow;
+                        }
+                    }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);
                         const glm::vec3 d = p.position - viewPos;
@@ -12142,9 +12226,20 @@ int run(int argc, char** argv, bool timeTravel)
                         if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 255.0f * 255.0f) {
                             // A warm pool of light on the pavement and road below.
                             // Each lamp a real fixture (sodium, LED, metal halide, mercury: StreetProps.h).
-                            const sandbox::StreetLampFixture fx = sandbox::streetLampFixture(w, p.position);
+                            sandbox::StreetLampFixture fx = sandbox::streetLampFixture(w, p.position);
+                            fx.fixture = sandbox::streetkit::lampFixture(p, fx.fixture); // vvslov's cobra heads: road lamps
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
+                            glm::vec3 head, aim;
+                            if (!periodPropMeshes[size_t(p.kind)] && sandbox::streetkit::lightAt(p, head, aim)) {
+                                lamp.position = head - glm::vec3(0.0f, 0.15f, 0.0f); // (just under the lens)
+                                const float cone = sandbox::streetkit::parts(p.piece).lights.front().cone;
+                                if (cone < 359.0f) { // a cobra head's optic throws its light down and along the road
+                                    lamp.direction = aim;
+                                    lamp.cosOuter = std::cos(glm::radians(std::min(cone * 0.5f + 10.0f, 89.0f)));
+                                    lamp.cosInner = std::cos(glm::radians(cone * 0.5f - 15.0f));
+                                }
+                            }
                             lamp.radius = redline::photometry::fixtureRadius(fx.fixture);
                             lamp.color = redline::photometry::fixtureColor(fx.fixture) * lampPower;
                             if (fx.cycling) {
@@ -12164,12 +12259,19 @@ int run(int argc, char** argv, bool timeTravel)
                                          sim.grid().power({p.position.x, p.position.z});
                             renderer.localLights.push_back(tube);
                         }
-                        const float detail = sandbox::streetPropDetailDistance(p.kind);
-                        const bool near = glm::dot(d, d) < detail * detail;
-                        instances.push_back({streetPropMesh(p.kind, near), rot, p.position,
+                        if (p.kind == sandbox::StreetPropKind::StopSign && glm::dot(d, d) < 70.0f * 70.0f) {
+                            // A stop sign's post carries its corner's two street names.
+                            int names[2];
+                            sandbox::streetkit::streetNames(w, p, names);
+                            for (int b = 0; b < 2; ++b)
+                                if (const redline::Mesh* name = streetKit.nameFace(p.piece, b, names[b]))
+                                    instances.push_back({name, rot, p.position});
+                        }
+                        const redline::Mesh* shadow = nullptr;
+                        instances.push_back({streetPropMeshAt(p, std::sqrt(glm::dot(d, d)), shadow), rot, p.position,
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
-                        if (near)
-                            instances.back().shadowMesh = streetPropMesh(p.kind, false); // far cascades: the simple one
+                        if (shadow)
+                            instances.back().shadowMesh = shadow;
                     }
                 }
             if (streetPropCache.size() > 4000) { // wandered far: forget the old streets
@@ -12182,12 +12284,11 @@ int run(int argc, char** argv, bool timeTravel)
                 const float range = sandbox::streetPropDrawDistance(k.prop.kind);
                 if (glm::dot(d, d) > range * range)
                     continue;
-                const float detail = sandbox::streetPropDetailDistance(k.prop.kind);
-                const bool near = glm::dot(d, d) < detail * detail;
-                instances.push_back({streetPropMesh(k.prop.kind, near), glm::mat3_cast(k.rotation),
+                const redline::Mesh* shadow = nullptr;
+                instances.push_back({streetPropMeshAt(k.prop, std::sqrt(glm::dot(d, d)), shadow), glm::mat3_cast(k.rotation),
                                      k.position, glm::vec4(0.0f)});
-                if (near)
-                    instances.back().shadowMesh = streetPropMesh(k.prop.kind, false);
+                if (shadow)
+                    instances.back().shadowMesh = shadow;
             }
             // Ironback Outdoor's shop floor sounds and lights like an indoor room.
             const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();
