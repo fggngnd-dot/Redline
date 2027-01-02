@@ -20,10 +20,11 @@ def cyl(bm, a, b, r, seg=16):
     rot = d.normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
     bmesh.ops.transform(bm, matrix=Matrix.Translation((a + b) / 2) @ rot, verts=res['verts'])
 def part(name, build, m):
-    bm = bmesh.new(); build(bm); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    me.shade_smooth()
-    try: me.set_sharpness_by_angle(angle=math.radians(35))
-    except AttributeError: pass
+    bm = bmesh.new(); build(bm)
+    for f in bm.faces: f.smooth = True
+    for e in bm.edges:                                   # hard edges stay hard (cylinder caps, box corners), curves smooth
+        if not e.is_manifold or e.calc_face_angle(0) > math.radians(35): e.smooth = False
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(name, me); ob.data.materials.append(m); bpy.context.scene.collection.objects.link(ob); return ob
 def radiator(w=.66, h=.42, core_d=.026, tube_pitch=.0105, fin_pitch=.0022):
     alu = mat('alu', (.62, .63, .64), .9, .45); fin = mat('fin', (.50, .51, .52), .8, .6); tank = mat('tank', (.06, .06, .065), 0, .55)
