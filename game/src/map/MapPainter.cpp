@@ -110,8 +110,20 @@ void MapPainter::rectWorld(glm::vec2 mn, glm::vec2 mx, Rgba color)
     convexWorld(p, 4, color);
 }
 
+// Whether a screen box (a point or segment grown by `pad` pixels) misses the frame entirely. Off-screen
+// pieces were most of the minimap's cost (12-30: 1.9 ms a frame on vvslov's PC): every expressway, the
+// rail line and the rivers were drawn joint by joint across the whole island, each joint a disc of
+// 8-10 sines and cosines, only for convexScreen to throw them away.
+bool MapPainter::offScreen(glm::vec2 a, glm::vec2 b, float pad) const
+{
+    const glm::vec2 lo = m_view.clipMin - glm::vec2(pad), hi = m_view.clipMax + glm::vec2(pad);
+    return std::max(a.x, b.x) < lo.x || std::max(a.y, b.y) < lo.y || std::min(a.x, b.x) > hi.x || std::min(a.y, b.y) > hi.y;
+}
+
 void MapPainter::lineScreen(glm::vec2 a, glm::vec2 b, float w, Rgba color)
 {
+    if (offScreen(a, b, w * 0.5f))
+        return;
     glm::vec2 d = b - a;
     const float len = std::sqrt(d.x * d.x + d.y * d.y);
     if (len < 1e-3f)
@@ -152,15 +164,19 @@ void MapPainter::polylineWorld(const std::vector<glm::vec2>& pts, float w, Rgba 
         const glm::vec2 s = m_view.toScreen(pts[i]);
         if (m_view.perspective())
             w = w0 * m_view.scaleAt(pts[i]) / m_view.scale; // thinner into the distance
-        lineScreen(prev, s, w, color);
-        if (w > 2.5f && i + 1 < pts.size())
-            discScreen(s, w * 0.5f, color, 8); // a round joint
+        if (!offScreen(prev, s, w)) {
+            lineScreen(prev, s, w, color);
+            if (w > 2.5f && i + 1 < pts.size())
+                discScreen(s, w * 0.5f, color, 8); // a round joint
+        }
         prev = s;
     }
 }
 
 void MapPainter::discScreen(glm::vec2 c, float r, Rgba color, int segments)
 {
+    if (offScreen(c, c, r))
+        return;
     if (segments <= 0)
         segments = std::clamp(int(r * 0.9f), 10, 64);
     if (!m_view.clip || m_view.inside(c, -r)) {

@@ -6,7 +6,8 @@
 
 namespace redline::d3d12shaders {
 
-constexpr const char* kClouds = R"HLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kClouds = std::string(R"HLSL(
 // The cloud pass's inputs (table T_CLOUDS): t1 depth (full size), t10 the
 // weather map, t11 placement, t12 shape (3D), t13 detail (3D), t14 last
 // frame's result. The composite reads this frame's at t10 / t11 of its own table.
@@ -195,7 +196,8 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
         float cauli = s2.g * 0.7 + s2.b * 0.3;
         billow = lerp(billow, cauli, (0.22 + 0.13 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod)));
     }
-    float edge = max((1.0 - billow) * lerp(0.9, 1.5, heaped), 0.3 * heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare);
+)HLSL") +
+R"HLSL(    float edge = max((1.0 - billow) * lerp(0.9, 1.5, heaped), 0.3 * heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare);
     return saturate(remapC(field, edge, edge + lerp(lerp(0.4, 0.5, heaped), 0.9, sheet), 0.0, 1.0));
 }
 
@@ -420,7 +422,8 @@ CloudOut CloudPS(FullscreenOut i)
                 // Rooms open only in a cloud's outer part: deep in its heart it stays a white-out.
                 float skin = closeBy * (1.0 - smoothstep(0.3, 0.6, d));
                 d *= lerp(1.0, pocket * 2.0, skin);
-                float shade = cloudPocketAt(p + sunDir * 60.0);
+)HLSL" +
+R"HLSL(                float shade = cloudPocketAt(p + sunDir * 60.0);
                 nearSun = lerp(1.0, 1.0 - 0.55 * shade, skin);
                 nearSky = lerp(1.0, 1.0 - 0.35 * smoothstep(0.5, 1.0, pocket), skin);
             }

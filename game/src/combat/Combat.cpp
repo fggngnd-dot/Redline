@@ -377,7 +377,7 @@ glm::vec3 Combat::muzzlePosition(const Player& player, const Car* playerCar, glm
     // A bow is held in the left hand; the arrow leaves from its rest.
     const bool bow = w.hold == HoldStyle::Bow;
     const BoneTransform& fore = bones[bow ? ForeArmL : ForeArmR];
-    const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    const glm::vec3 palm = m_hold.hands.world(fore, bow, m_rig.scale());
     const glm::quat facing = yawRotation(player.yaw());
     forward = glm::normalize(facing * m_hold.forwardModel);
     const glm::vec3 up = glm::normalize(facing * m_hold.upModel);
@@ -793,7 +793,7 @@ void Combat::throwHeld(Player& player)
     if (slot.magazine <= 0)
         return;
     const auto& bones = player.bones();
-    const glm::vec3 hand = bones[ForeArmR].position + bones[ForeArmR].rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    const glm::vec3 hand = m_hold.hands.world(bones[ForeArmR], false, m_rig.scale());
     // Toward the aim point, lobbed: aiming flattens the arc a little (a
     // harder, straighter throw), hip-throws go up more.
     glm::vec3 dir = m_aimPoint - hand;

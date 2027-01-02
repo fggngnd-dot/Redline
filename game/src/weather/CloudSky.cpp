@@ -1,5 +1,6 @@
 #include "weather/CloudSky.h"
 
+#include "redline/Parallel.h"
 #include "redline/Renderer.h"
 
 #include <algorithm>
@@ -156,22 +157,35 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
         m_building.rgba.assign(size_t(kMapSize) * kMapSize * 4, 0);
         m_nextRow = 0;
     }
-    const float cell = extent / float(kMapSize);
     const int rows = m_map.valid() ? kRowsPerFrame : kMapSize; // the first map at once
-    for (int r = 0; r < rows && m_nextRow < kMapSize; ++r, ++m_nextRow) {
-        const float z = m_building.origin.y + (float(m_nextRow) + 0.5f) * cell;
-        for (int x = 0; x < kMapSize; ++x) {
-            const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, z);
-            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
-            std::memcpy(&m_building.rgba[(size_t(m_nextRow) * kMapSize + size_t(x)) * 4], &t, 4);
-        }
-    }
+    const int last = std::min(kMapSize, m_nextRow + rows);
+    buildRows(wx, halfSize, m_nextRow, last);
+    m_nextRow = last;
     if (m_nextRow >= kMapSize) {
         m_map = m_building;
         m_nextRow = 0;
         findStorms(); // also sets m_range
         renderer.setCloudMap(m_map);
     }
+}
+
+void CloudSky::buildRows(const WeatherSystem& wx, float halfSize, int firstRow, int endRow)
+{
+    // Each texel asks the weather what the sky is there (~1.2 us each; 12 rows of 96 every
+    // frame were 1.45 ms of the main thread on vvslov's PC on 12-30). The weather is only read
+    // here (at() is const and keeps no cache) and every texel writes its own 4 bytes, so the
+    // texels are shared out over the worker threads; the map is the same texel for texel.
+    const float cell = m_building.extent / float(kMapSize);
+    const size_t first = size_t(firstRow) * kMapSize, count = size_t(endRow - firstRow) * kMapSize;
+    redline::parallelRanges(count, kMapSize * 2, [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            const size_t idx = first + i;
+            const int x = int(idx % kMapSize), z = int(idx / kMapSize);
+            const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, m_building.origin.y + (float(z) + 0.5f) * cell);
+            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
+            std::memcpy(&m_building.rgba[idx * 4], &t, 4);
+        }
+    });
 }
 
 void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
@@ -181,13 +195,7 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
     m_building.extent = extent;
     m_building.origin = glm::vec2(-extent * 0.5f);
     m_building.rgba.assign(size_t(kMapSize) * kMapSize * 4, 0);
-    const float cell = extent / float(kMapSize);
-    for (int z = 0; z < kMapSize; ++z)
-        for (int x = 0; x < kMapSize; ++x) {
-            const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, m_building.origin.y + (float(z) + 0.5f) * cell);
-            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
-            std::memcpy(&m_building.rgba[(size_t(z) * kMapSize + size_t(x)) * 4], &t, 4);
-        }
+    buildRows(wx, halfSize, 0, kMapSize);
     m_map = m_building;
     m_nextRow = 0;
     findStorms(); // also sets m_range
